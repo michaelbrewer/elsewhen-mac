@@ -4,9 +4,24 @@ A native SwiftUI & AppKit macOS menu bar world clock and spinnable 3D orthograph
 
 Requires **macOS 14 (Sonoma) or later** (Apple Silicon & Intel universal binary). Zero third-party Swift dependencies and zero macOS privacy prompts.
 
-| City List & Daylight Strips | Domino-Tumble Transition | 1× Global Overview | 5× Coastal Zoom |
-| :---: | :---: | :---: | :---: |
-| ![City List](docs/screenshots/list.png) | ![Domino Transition](docs/screenshots/transition.png) | ![Global View](docs/screenshots/globe-world.png) | ![5x South Africa Zoom](docs/screenshots/globe-zoom.png) |
+<table>
+  <tr>
+    <th width="50%">City List &amp; Daylight Strips</th>
+    <th width="50%">Domino-Tumble Transition</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/list.png" alt="City List &amp; Daylight Strips" width="340" /></td>
+    <td align="center"><img src="docs/screenshots/transition.png" alt="Domino-Tumble Transition" width="340" /></td>
+  </tr>
+  <tr>
+    <th width="50%">1× Global Overview</th>
+    <th width="50%">5× Coastal Zoom</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/globe-world.png" alt="1× Global Overview" width="340" /></td>
+    <td align="center"><img src="docs/screenshots/globe-zoom.png" alt="5× South Africa Coastal Zoom" width="340" /></td>
+  </tr>
+</table>
 
 ## Features
 - **23.4° tilted menu bar globe + pinned clocks**: toggle between **Globe Only** and **Date, Time & Globe**, plus pin up to 2 extra city clocks directly in the menu bar (`📌` on hover; unpin from hover, `•••`, or right-click).
