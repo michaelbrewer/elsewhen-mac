@@ -356,8 +356,8 @@ public enum SolarMath {
 
         let start = seg.first!
         let end = seg.last!
-        let aEnd = atan2(end.y, end.x)
-        let aStart = atan2(start.y, start.x)
+        let aEnd = atan2(Double(end.y), Double(end.x))
+        let aStart = atan2(Double(start.y), Double(start.x))
 
         var dCCW = aStart - aEnd
         while dCCW <= 0 { dCCW += 2.0 * .pi }
@@ -383,7 +383,9 @@ public enum SolarMath {
         let arcSteps = max(8, Int((abs(arcDelta) / 0.08).rounded()))
         for i in 1..<arcSteps {
             let a = aEnd + arcDelta * Double(i) / Double(arcSteps)
-            poly.append(CGPoint(x: radius * cos(a), y: radius * sin(a)))
+            let px: Double = radius * cos(a)
+            let py: Double = radius * sin(a)
+            poly.append(CGPoint(x: px, y: py))
         }
         return poly
     }
@@ -391,7 +393,9 @@ public enum SolarMath {
     private static func discCircle(radius: Double, segments: Int = 72) -> [CGPoint] {
         (0..<segments).map { i in
             let a = Double(i) / Double(segments) * 2.0 * .pi
-            return CGPoint(x: radius * cos(a), y: radius * sin(a))
+            let px: Double = radius * cos(a)
+            let py: Double = radius * sin(a)
+            return CGPoint(x: px, y: py)
         }
     }
 
@@ -453,11 +457,15 @@ public enum SolarMath {
         out.reserveCapacity((steps + 1) * 2)
         for i in 0...steps {
             let t = .pi * Double(i) / Double(steps)
-            out.append(CGPoint(x: side * radius * sin(t), y: -radius * cos(t)))
+            let px: Double = side * radius * sin(t)
+            let py: Double = -radius * cos(t)
+            out.append(CGPoint(x: px, y: py))
         }
         for i in stride(from: steps, through: 0, by: -1) {
             let t = .pi * Double(i) / Double(steps)
-            out.append(CGPoint(x: side * radius * squash * sin(t), y: -radius * cos(t)))
+            let px: Double = side * radius * squash * sin(t)
+            let py: Double = -radius * cos(t)
+            out.append(CGPoint(x: px, y: py))
         }
         return out
     }
@@ -629,7 +637,9 @@ public enum SolarMath {
             if steps > 1 {
                 for t in 1..<steps {
                     let a = a0 + d * Double(t) / Double(steps)
-                    res.append(CGPoint(x: radius * cos(a), y: radius * sin(a)))
+                    let px: Double = radius * cos(a)
+                    let py: Double = radius * sin(a)
+                    res.append(CGPoint(x: px, y: py))
                 }
             }
         }
