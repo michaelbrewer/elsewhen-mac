@@ -1,0 +1,5 @@
+.build/
+.swiftpm/
+Elsewhen.app/
+dist/
+.DS_Store

@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match VERSION (${VERSION})"
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build universal DMG & checksum
+        run: |
+          chmod +x scripts/build-app.sh scripts/build-dmg.sh
+          APP_VERSION="${{ steps.meta.outputs.version }}" UNIVERSAL=1 ./scripts/build-dmg.sh
+          lipo -info Elsewhen.app/Contents/MacOS/Elsewhen
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Elsewhen ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            Universal macOS build (`arm64` + `x86_64`, requires macOS 14 Sonoma or later).
+
+            ### Install
+            1. Download `Elsewhen-${{ steps.meta.outputs.version }}-universal.dmg` and drag **Elsewhen.app** into **Applications**.
+            2. Because this open-source build is ad-hoc signed (not notarized with an Apple Developer ID), run once if macOS Gatekeeper warns on launch:
+               ```bash
+               xattr -dr com.apple.quarantine /Applications/Elsewhen.app
+               ```
+          files: |
+            dist/Elsewhen-${{ steps.meta.outputs.version }}-universal.dmg
+            dist/Elsewhen-${{ steps.meta.outputs.version }}-universal.dmg.sha256

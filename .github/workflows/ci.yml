@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build & verify universal app bundle
+        run: |
+          UNIVERSAL=1 ./scripts/build-app.sh
+          lipo -info Elsewhen.app/Contents/MacOS/Elsewhen
+          codesign --verify --deep --strict Elsewhen.app

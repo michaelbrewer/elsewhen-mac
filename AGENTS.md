@@ -1,0 +1,18 @@
+# AGENTS.md
+
+## Architecture
+- `Sources/ElsewhenCore/`: pure Swift library (zero UI imports) containing solar/lunar ephemeris & orthographic projection (`SolarMath.swift`), models, TZif zoneinfo reader & city-list rules (`ClockModels.swift`), offline 50m world/borders/1,180-city loader (`WorldData.swift`), local greetings (`LocalGreetings.swift`), Open-Meteo decoders (`OpenMeteoClient.swift`), hotkey router (`Hotkeys.swift`), and domino/arc math (`TransitionMath.swift`).
+- `Sources/Elsewhen/`: native macOS 14+ AppKit/SwiftUI menu bar app (`ElsewhenApp.swift`, `ElsewhenStore.swift`, popover/globe/row/strip/search views).
+- `Tests/ElsewhenCoreTests/`: XCTest suite covering all pure core math, TZif parsing, dataset integrity, hotkeys, and city-list mutations.
+
+## Commands
+- Test: `swift test`
+- Build local app: `./scripts/build-app.sh`
+- Build universal release DMG: `./scripts/build-dmg.sh`
+- Render Retina debug snapshots: `swift build && .build/debug/Elsewhen --snapshot /tmp/elsewhen-shots`
+
+## Conventions
+- Keep zero third-party Swift dependencies and zero macOS privacy permission prompts.
+- Put pure logic in `ElsewhenCore` with unit tests before wiring it into SwiftUI views.
+- Keep `#if DEBUG` snapshot code isolated so release builds never include test harnesses or mutate live `UserDefaults`.
+- Verify any UI change visually via `--snapshot` and ensure `swift test` passes before finishing.
