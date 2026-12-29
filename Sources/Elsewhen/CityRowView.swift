@@ -179,7 +179,7 @@ struct CityRowView: View {
                         HStack(spacing: 4) {
                             if !tzAbbreviation.isEmpty {
                                 Text(tzAbbreviation)
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary.opacity(0.85))
                             }
                             Text(offsetText)
                                 .foregroundStyle(.secondary)
@@ -200,7 +200,7 @@ struct CityRowView: View {
                 moonInfo: store.moonPhaseInfo,
                 hour24: store.hour24,
                 rowHovered: isHovered,
-                baseCityLocalMinutes: ClockMath.minuteOfDay(at: store.now, timeZone: tz),
+                currentScrubMinutes: store.scrubMinutes,
                 onScrubDelta: { delta in
                     store.scrubMinutes = delta
                 }

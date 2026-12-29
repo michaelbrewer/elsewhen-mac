@@ -137,9 +137,41 @@ final class ElsewhenCoreTests: XCTestCase {
         let outline = SolarMath.moonLitOutline(phase: 0.5, radius: 10, steps: 16)
         XCTAssertEqual(outline.count, 34)
 
-        // Scrubbing from 23:00 (1380 min) to 01:00 (fraction 1/24 = 60 min) -> +120 min (nearest)
-        let delta = ClockMath.scrubDeltaMinutes(targetFraction: 1.0 / 24.0, cityLocalMinutes: 1380)
-        XCTAssertEqual(delta, 120, accuracy: 1e-6)
+        // Monotonic same-day scrubbing: at 1:13 AM Tue Dec 29 in Carlsbad (73 min), dragging right past
+        // 1:13 PM (+12h) to 1:43 PM and 8:52 PM must advance smoothly on Tue Dec 29 (never jumping back to Mon Dec 28)
+        let la = TimeZone(identifier: "America/Los_Angeles")!
+        let za = TimeZone(identifier: "Africa/Johannesburg")!
+        // 2026-12-29 01:13 PST == 2026-12-29 09:13 UTC
+        let carlsbad113AM = Date(timeIntervalSince1970: 1798535580)
+        let baseMin = ClockMath.minuteOfDay(at: carlsbad113AM, timeZone: la)
+        XCTAssertEqual(baseMin, 73.0, accuracy: 0.1)
+
+        // Dragging to ~1:43 PM (823 / 1439) -> +750m (+12h 30m), still Tue Dec 29 in Carlsbad & Knysna
+        let scrub143PM = ClockMath.scrubDeltaMinutes(targetFraction: 823.0 / 1439.0, cityDisplayedMinutes: baseMin)
+        XCTAssertEqual(scrub143PM, 750.0, accuracy: 0.5)
+        let date143PM = carlsbad113AM.addingTimeInterval(scrub143PM * 60.0)
+        XCTAssertEqual(ClockMath.formatDateLabel(at: date143PM, timeZone: la), "Tue, Dec 29")
+        XCTAssertEqual(ClockMath.formatDateLabel(at: date143PM, timeZone: za), "Tue, Dec 29")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: date143PM, zone: za, homeZone: la), "")
+
+        // Dragging to ~8:52 PM (1252 / 1439) -> +1179m (+19h 39m), Tue Dec 29 in Carlsbad & Wed Dec 30 Tomorrow in Knysna
+        let scrub852PM = ClockMath.scrubDeltaMinutes(targetFraction: 1252.0 / 1439.0, cityDisplayedMinutes: baseMin)
+        XCTAssertEqual(scrub852PM, 1179.0, accuracy: 0.5)
+        let date852PM = carlsbad113AM.addingTimeInterval(scrub852PM * 60.0)
+        XCTAssertEqual(ClockMath.formatDateLabel(at: date852PM, timeZone: la), "Tue, Dec 29")
+        XCTAssertEqual(ClockMath.formatDateLabel(at: date852PM, timeZone: za), "Wed, Dec 30")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: date852PM, zone: za, homeZone: la), "Tomorrow")
+
+        // Dragging Knysna's strip while it's already showing Wed Dec 30 stays on Wed Dec 30
+        let knysnaMin = ClockMath.minuteOfDay(at: date852PM, timeZone: za)
+        let scrubKnysna3PM = ClockMath.scrubDeltaMinutes(
+            targetFraction: 900.0 / 1439.0,
+            cityDisplayedMinutes: knysnaMin,
+            currentScrubMinutes: scrub852PM
+        )
+        let dateKnysna3PM = carlsbad113AM.addingTimeInterval(scrubKnysna3PM * 60.0)
+        XCTAssertEqual(ClockMath.formatDateLabel(at: dateKnysna3PM, timeZone: za), "Wed, Dec 30")
+
         XCTAssertEqual(ClockMath.formatScrubDelta(195), "+3h 15m")
         XCTAssertEqual(ClockMath.formatScrubDelta(-45), "-45m")
         XCTAssertEqual(ClockMath.formatScrubDelta(0), "")

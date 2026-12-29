@@ -354,13 +354,17 @@ public enum ClockMath {
         return "\(h12):\(mm) \(hour < 12 ? "AM" : "PM")"
     }
 
-    /// Nearest occurrence of target fraction of day in (-720, 720].
-    public static func scrubDeltaMinutes(targetFraction: Double, cityLocalMinutes: Double) -> Double {
-        let clamped = max(0.0, min(1.0, targetFraction)) * dayMinutes
-        var delta = clamped - cityLocalMinutes
-        while delta > dayMinutes / 2.0 { delta -= dayMinutes }
-        while delta <= -dayMinutes / 2.0 { delta += dayMinutes }
-        return delta
+    /// Maps a 0...1 position along a city's 24h daylight strip monotonically onto that city's
+    /// currently displayed day (`00:00` left edge to `23:59` right edge) without wrapping backwards by 24h.
+    public static func scrubDeltaMinutes(
+        targetFraction: Double,
+        cityDisplayedMinutes: Double,
+        currentScrubMinutes: Double = 0
+    ) -> Double {
+        let clamped = max(0.0, min(1.0, targetFraction)) * (dayMinutes - 1.0)
+        let dayStartScrub = currentScrubMinutes - cityDisplayedMinutes
+        let next = dayStartScrub + clamped
+        return abs(next) < 1.0 ? 0.0 : next
     }
 
     public static func formatScrubDelta(_ minutes: Double) -> String {

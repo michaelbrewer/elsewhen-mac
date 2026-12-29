@@ -17,10 +17,11 @@ struct DaylightStripView: View {
     let moonInfo: MoonPhaseInfo
     let hour24: Bool
     let rowHovered: Bool
-    let baseCityLocalMinutes: Double
+    let currentScrubMinutes: Double
     let onScrubDelta: (Double) -> Void
 
     @State private var isDragging = false
+    @State private var dragDayStartScrub: Double? = nil
     @State private var shownSunMark: SunMark? = nil
     @State private var moonHovered = false
 
@@ -171,16 +172,22 @@ struct DaylightStripView: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
+                        if dragDayStartScrub == nil {
+                            let curLocalMin = ClockMath.minuteOfDay(at: date, timeZone: timeZone)
+                            dragDayStartScrub = currentScrubMinutes - curLocalMin
+                        }
                         isDragging = true
                         let frac = max(0, min(1, value.location.x / width))
                         let delta = ClockMath.scrubDeltaMinutes(
                             targetFraction: frac,
-                            cityLocalMinutes: baseCityLocalMinutes
+                            cityDisplayedMinutes: 0,
+                            currentScrubMinutes: dragDayStartScrub ?? currentScrubMinutes
                         )
                         onScrubDelta(delta)
                     }
                     .onEnded { _ in
                         isDragging = false
+                        dragDayStartScrub = nil
                     }
             )
         }

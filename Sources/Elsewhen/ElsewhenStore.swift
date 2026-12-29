@@ -595,7 +595,7 @@ final class ElsewhenStore: ObservableObject {
         case .moveFocus(let delta):
             moveFocus(by: delta)
         case .scrubMinutes(let delta):
-            let next = max(-720.0, min(720.0, scrubMinutes + delta))
+            let next = max(-2880.0, min(2880.0, scrubMinutes + delta))
             withAnimation(.easeOut(duration: 0.15)) {
                 scrubMinutes = abs(next) < 1 ? 0 : next
             }
