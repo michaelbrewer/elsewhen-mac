@@ -1,8 +1,8 @@
 # AGENTS.md
 
 ## Architecture
-- `Sources/ElsewhenCore/`: pure Swift library (zero UI imports) containing solar/lunar ephemeris & orthographic projection (`SolarMath.swift`), models, TZif zoneinfo reader & city-list rules (`ClockModels.swift`), offline 50m world/borders/1,180-city loader (`WorldData.swift`), local greetings (`LocalGreetings.swift`), Open-Meteo decoders (`OpenMeteoClient.swift`), hotkey router (`Hotkeys.swift`), and domino/arc math (`TransitionMath.swift`).
-- `Sources/Elsewhen/`: native macOS 14+ AppKit/SwiftUI menu bar app (`ElsewhenApp.swift`, `ElsewhenStore.swift`, popover/globe/row/strip/search views).
+- `Sources/ElsewhenCore/`: pure Swift library (zero UI imports) containing solar/lunar ephemeris & orthographic projection (`SolarMath.swift`), models, TZif zoneinfo reader & city-list rules (`ClockModels.swift`), offline 50m world/borders & 33,700+ city TSV loader (`WorldData.swift`), curated + Wikipedia city facts & inspector stats (`CityFacts.swift`), local greetings (`LocalGreetings.swift`), Open-Meteo decoders (`OpenMeteoClient.swift`), hotkey router (`Hotkeys.swift`), and domino/arc math (`TransitionMath.swift`).
+- `Sources/Elsewhen/`: native macOS 14+ AppKit/SwiftUI menu bar app (`ElsewhenApp.swift`, `ElsewhenStore.swift`, popover/globe/row/strip/search/inspector views).
 - `Tests/ElsewhenCoreTests/`: XCTest suite covering all pure core math, TZif parsing, dataset integrity, hotkeys, and city-list mutations.
 
 ## Commands

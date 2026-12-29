@@ -225,6 +225,19 @@ struct CityRowView: View {
             if isHovered {
                 HStack(spacing: 4) {
                     Button {
+                        store.inspect(tracked: city)
+                    } label: {
+                        Image(systemName: "info")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 18, height: 18)
+                            .background(.regularMaterial, in: Circle())
+                            .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+                    }
+                    .buttonStyle(.plain)
+                    .help("City facts & solar details (I)")
+
+                    Button {
                         store.togglePinnedInMenuBar(city)
                     } label: {
                         Image(systemName: city.pinnedInMenuBar ? "pin.fill" : "pin")

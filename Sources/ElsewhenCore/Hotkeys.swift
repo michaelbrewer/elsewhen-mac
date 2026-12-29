@@ -13,6 +13,7 @@ public enum HotkeyAction: Equatable, Sendable {
     case toggleHour24
     case toggleOffsetMode
     case toggleTempUnit
+    case inspectCity
     case refreshWeather
     case removeFocusedCity
     case escape
@@ -77,6 +78,7 @@ public enum HotkeyRouter {
         case "t": return .toggleHour24
         case "u": return .toggleOffsetMode
         case "f": return .toggleTempUnit
+        case "i": return .inspectCity
         case "r": return .refreshWeather
         case "0": return .resetScrub
         case "+", "=": return globeMode ? .zoomGlobe(1.45) : .addCity

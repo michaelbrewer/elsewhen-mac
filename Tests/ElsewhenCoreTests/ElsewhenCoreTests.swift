@@ -6,19 +6,26 @@ final class ElsewhenCoreTests: XCTestCase {
         let dataset = WorldDataset.shared
         XCTAssertGreaterThan(dataset.landRings.count, 500, "50m world.json coastline rings should load")
         XCTAssertGreaterThan(dataset.borderLines.count, 300, "50m borders.json country borders should load")
-        XCTAssertGreaterThan(dataset.cities.count, 1000, "expanded 1,100+ city catalog should load")
+        XCTAssertGreaterThan(dataset.cities.count, 30_000, "expanded 33,000+ GeoNames city catalog should load")
         XCTAssertNotNil(dataset.city(named: "Cape Town", zoneID: "Africa/Johannesburg"))
         XCTAssertNotNil(dataset.city(named: "Knysna", zoneID: "Africa/Johannesburg"))
         XCTAssertNotNil(dataset.city(named: "Sydney", zoneID: "Australia/Sydney"))
 
         // Every bundled city must have a valid IANA zone geographically consistent with its longitude
         let jan = Date(timeIntervalSince1970: 1768478400)
+        var tzLonCache: [String: Double] = [:]
         for city in dataset.cities {
-            guard let tz = TimeZone(identifier: city.zoneID) else {
-                XCTFail("Invalid timezone \(city.zoneID) for \(city.name)")
-                continue
+            let expectedLon: Double
+            if let cached = tzLonCache[city.zoneID] {
+                expectedLon = cached
+            } else {
+                guard let tz = TimeZone(identifier: city.zoneID) else {
+                    XCTFail("Invalid timezone \(city.zoneID) for \(city.name)")
+                    continue
+                }
+                expectedLon = Double(tz.secondsFromGMT(for: jan)) / 3600.0 * 15.0
+                tzLonCache[city.zoneID] = expectedLon
             }
-            let expectedLon = Double(tz.secondsFromGMT(for: jan)) / 3600.0 * 15.0
             let diff = abs(SolarMath.wrap180(city.lon - expectedLon))
             XCTAssertLessThanOrEqual(diff, 48.0, "TZ/lon mismatch for \(city.name) (\(city.zoneID))")
         }
@@ -26,7 +33,8 @@ final class ElsewhenCoreTests: XCTestCase {
         let saMatches = dataset.searchZoneOptions(query: "south africa", limit: 35)
         XCTAssertGreaterThanOrEqual(saMatches.count, 25)
         XCTAssertTrue(saMatches.contains { $0.label == "Cape Town" })
-        XCTAssertTrue(saMatches.contains { $0.label == "Knysna" })
+        XCTAssertTrue(dataset.searchZoneOptions(query: "Knysna", limit: 5).contains { $0.label == "Knysna" })
+        XCTAssertTrue(dataset.searchZoneOptions(query: "Paarl", limit: 5).contains { $0.label == "Paarl" })
 
         let jpMatches = dataset.searchZoneOptions(query: "japan", limit: 15)
         XCTAssertTrue(jpMatches.contains { $0.label == "Tokyo" })
@@ -36,16 +44,19 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertEqual(hkMatches.first?.label, "Hong Kong")
         XCTAssertEqual(hkMatches.first?.zoneID, "Asia/Hong_Kong")
 
-        // Progressive zoom LOD tightens clutter at 1x and opens detail as zoom increases
+        // Progressive 5-tier zoom LOD tightens clutter at 1x and unlocks rank-5 GeoNames towns at >= 5.5x
         let lod1 = GlobeLOD.forZoom(1.0)
         let lod2 = GlobeLOD.forZoom(2.0)
         let lod3 = GlobeLOD.forZoom(3.2)
-        let lod5 = GlobeLOD.forZoom(5.0)
+        let lod4 = GlobeLOD.forZoom(4.5)
+        let lod5 = GlobeLOD.forZoom(6.0)
         XCTAssertEqual(lod1.maxCityRank, 1)
         XCTAssertTrue(lod1.hideUnlabeledMinorPins)
         XCTAssertLessThan(lod1.maxCityRank, lod2.maxCityRank)
         XCTAssertLessThan(lod2.maxCityRank, lod3.maxCityRank)
-        XCTAssertLessThan(lod3.maxCityRank, lod5.maxCityRank)
+        XCTAssertLessThan(lod3.maxCityRank, lod4.maxCityRank)
+        XCTAssertLessThan(lod4.maxCityRank, lod5.maxCityRank)
+        XCTAssertEqual(lod5.maxCityRank, 5)
         XCTAssertGreaterThan(lod1.minPinDist, lod5.minPinDist)
         XCTAssertLessThan(lod1.borderOpacity, lod5.borderOpacity)
     }
@@ -299,6 +310,8 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertEqual(HotkeyRouter.action(characters: "t", keyCode: 17, globeMode: false), .toggleHour24)
         XCTAssertEqual(HotkeyRouter.action(characters: "t", keyCode: 17, option: true, globeMode: false), .toggleTempUnit)
         XCTAssertEqual(HotkeyRouter.action(characters: "f", keyCode: 3, globeMode: false), .toggleTempUnit)
+        XCTAssertEqual(HotkeyRouter.action(characters: "i", keyCode: 34, globeMode: false), .inspectCity)
+        XCTAssertEqual(HotkeyRouter.action(characters: "I", keyCode: 34, globeMode: true), .inspectCity)
         XCTAssertEqual(HotkeyRouter.action(characters: "u", keyCode: 32, globeMode: false), .toggleOffsetMode)
         XCTAssertEqual(HotkeyRouter.action(characters: nil, keyCode: HotkeyRouter.keyEscape, globeMode: true), .escape)
 
@@ -419,5 +432,156 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertTrue(CityListRules.removeCity(from: &list, id: id1))
         XCTAssertFalse(CityListRules.removeCity(from: &list, id: id2))
         XCTAssertEqual(list.count, 1)
+    }
+
+    func testExpandedCitiesPerformanceAndSpatialFilter() {
+        let dataset = WorldDataset.shared
+
+        // 1. O(1) rank slicing keeps global zoom scanning <= 35 cities
+        XCTAssertLessThanOrEqual(dataset.citiesSlice(maxRank: 1).count, 40)
+        XCTAssertLessThanOrEqual(dataset.citiesSlice(maxRank: 2).count, 120)
+        XCTAssertGreaterThan(dataset.citiesSlice(maxRank: 5).count, 30_000)
+
+        // 2. Spatial bounding-cone filter at 6.5x ultra-zoom over Western Cape prunes >98% of 33k+ cities
+        let tCone = CFAbsoluteTimeGetCurrent()
+        let halfAngle = GlobeLOD.visibleHalfAngleDegrees(forZoom: 6.5)
+        let coneIndices = dataset.candidateCityIndices(
+            maxRank: 5,
+            viewLat: -33.9,
+            viewLon: 19.2,
+            halfAngleDeg: halfAngle
+        )
+        let coneMs = (CFAbsoluteTimeGetCurrent() - tCone) * 1000.0
+        XCTAssertGreaterThan(coneIndices.count, 15, "Western Cape should have 15+ GeoNames towns at 6.5x")
+        XCTAssertLessThan(coneIndices.count, 400, "Bounding cone should reject >98% of global cities before projection")
+        XCTAssertLessThan(coneMs, 25.0, "Spatial cone filtering took \(coneMs)ms")
+
+        // Multi-turn unwrapped spin (+720° / -720°) returns identical candidates — cities never vanish after spinning
+        let spunPlus = dataset.candidateCityIndices(maxRank: 5, viewLat: -33.9, viewLon: 19.2 + 720.0, halfAngleDeg: halfAngle)
+        let spunMinus = dataset.candidateCityIndices(maxRank: 5, viewLat: -33.9, viewLon: 19.2 - 720.0, halfAngleDeg: halfAngle)
+        XCTAssertEqual(spunPlus, coneIndices)
+        XCTAssertEqual(spunMinus, coneIndices)
+
+        // High-latitude cone around Reykjavik (64.1°N) includes Reykjavik without poleward cosine clipping
+        let northIndices = dataset.candidateCityIndices(maxRank: 5, viewLat: 64.1, viewLon: -21.9, halfAngleDeg: halfAngle)
+        XCTAssertTrue(northIndices.contains { dataset.cities[$0].name == "Reykjavík" || dataset.cities[$0].name == "Reykjavik" })
+
+        // 3. Warm offline search across 33k+ cities stays fast (< 25ms) & supports diacritic-insensitive matching
+        _ = dataset.searchZoneOptions(query: "init", limit: 7)
+        let tSearch = CFAbsoluteTimeGetCurrent()
+        let capeHits = dataset.searchZoneOptions(query: "Cape", limit: 7)
+        let sbHits = dataset.searchZoneOptions(query: "Santa Barbara", limit: 7)
+        let montrealHits = dataset.searchZoneOptions(query: "montreal", limit: 7)
+        let saoHits = dataset.searchZoneOptions(query: "sao paulo", limit: 7)
+        let searchMs = (CFAbsoluteTimeGetCurrent() - tSearch) * 1000.0
+        XCTAssertTrue(capeHits.contains { $0.label == "Cape Town" })
+        XCTAssertTrue(sbHits.contains { $0.label == "Santa Barbara" })
+        XCTAssertTrue(montrealHits.contains { $0.zoneID == "America/Toronto" && WorldDataset.foldSearchText($0.label).hasPrefix("montreal") })
+        XCTAssertTrue(saoHits.contains { $0.zoneID == "America/Sao_Paulo" })
+        XCTAssertLessThan(searchMs, 120.0, "Four 33k-city searches took \(searchMs)ms")
+
+        // 4. Exact city lookup never leaks timezone-capital metadata onto unknown remote towns,
+        //    and New York merges GeoNames population cleanly without diacritic/alias duplicates
+        XCTAssertNil(dataset.exactCity(named: "Hout Bay", zoneID: "Africa/Johannesburg"))
+        let nyc = dataset.exactCity(named: "New York", zoneID: "America/New_York")
+        XCTAssertGreaterThan(nyc?.population ?? 0, 5_000_000)
+
+        // 5. Direct parseCitiesTSV edge cases (valid, negative coords, malformed lines ignored)
+        let sampleTSV = """
+        Z\tAfrica/Johannesburg\tAmerica/New_York
+        C\tSouth Africa\tUnited States
+        Knysna\t0\t-34.04\t23.05\t4\t0\t77000
+        BadRowOnlyTwoCols\t0
+        OutOfRangeIdx\t99\t0\t0\t5\t0\t1000
+        """.data(using: .utf8)!
+        let parsedTSV = WorldDataset.parseCitiesTSV(sampleTSV)
+        XCTAssertEqual(parsedTSV.count, 1)
+        XCTAssertEqual(parsedTSV[0].name, "Knysna")
+        XCTAssertEqual(parsedTSV[0].lat, -34.04, accuracy: 0.001)
+        XCTAssertEqual(parsedTSV[0].population, 77_000)
+    }
+
+    func testCityFactsCuratedWikipediaAndFormatters() {
+        // Curated offline facts load cleanly with diacritic-insensitive matching
+        let knysnaFacts = CityFactsStore.shared.curatedFacts(name: "Knysna", zoneID: "Africa/Johannesburg")
+        XCTAssertEqual(knysnaFacts?.count, 2)
+        XCTAssertTrue(knysnaFacts?.first?.contains("Knysna Heads") == true)
+        XCTAssertNotNil(CityFactsStore.shared.curatedFacts(name: "Montréal", zoneID: "America/Toronto"))
+        XCTAssertNotNil(CityFactsStore.shared.curatedFacts(name: "Bogota", zoneID: "America/Bogota"))
+        XCTAssertNotNil(CityFactsStore.shared.curatedFacts(name: "Ōsaka", zoneID: "Asia/Tokyo"))
+
+        // URL construction & strict HTTPS validation
+        XCTAssertEqual(
+            CityFactsClient.wikipediaSummaryURL(title: "Cape Town, South Africa")?.absoluteString,
+            "https://en.wikipedia.org/api/rest_v1/page/summary/Cape_Town,_South_Africa"
+        )
+        XCTAssertNil(CityFactsClient.wikipediaSummaryURL(title: "   "))
+        XCTAssertNotNil(CityFactsClient.safeExternalURL("https://en.wikipedia.org/wiki/Paarl"))
+        XCTAssertNil(CityFactsClient.safeExternalURL("http://en.wikipedia.org/wiki/Paarl"))
+        XCTAssertNil(CityFactsClient.safeExternalURL("file:///etc/passwd"))
+        XCTAssertNil(CityFactsClient.safeExternalURL("javascript:alert(1)"))
+
+        // Wikipedia summary parser strips pronunciation clutter, trims cleanly, and rejects disambiguations
+        let wikiJSON = """
+        {
+          "type": "standard",
+          "title": "Paarl",
+          "extract": "Paarl (/pɑːrl/ listen) is a city with 112,045 inhabitants in the Western Cape province of South Africa. It is the third-oldest town and European settlement in South Africa. This third sentence pushes past the short character limit so it should be trimmed cleanly on a sentence boundary without breaking mid-word.",
+          "content_urls": { "desktop": { "page": "https://en.wikipedia.org/wiki/Paarl" } }
+        }
+        """.data(using: .utf8)!
+        let parsed = CityFactsClient.parseWikipediaSummaryJSON(wikiJSON)
+        XCTAssertNotNil(parsed)
+        XCTAssertFalse(parsed!.fact.contains("/pɑːrl/"))
+        XCTAssertFalse(parsed!.fact.contains("listen"))
+        XCTAssertTrue(parsed!.fact.hasSuffix("South Africa."))
+        XCTAssertEqual(parsed?.url, "https://en.wikipedia.org/wiki/Paarl")
+
+        let disambigJSON = """
+        {"type": "disambiguation", "title": "George", "extract": "George may refer to many things."}
+        """.data(using: .utf8)!
+        XCTAssertNil(CityFactsClient.parseWikipediaSummaryJSON(disambigJSON))
+
+        // Cache expiry (14d TTL) and LRU pruning
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let fresh = CityFactPayload(facts: ["Fresh"], sourceLabel: "Wikipedia", fetchedAt: now.addingTimeInterval(-3600))
+        let older = CityFactPayload(facts: ["Older"], sourceLabel: "Wikipedia", fetchedAt: now.addingTimeInterval(-7200))
+        let expired = CityFactPayload(facts: ["Old"], sourceLabel: "Wikipedia", fetchedAt: now.addingTimeInterval(-15 * 86_400))
+        XCTAssertFalse(fresh.isExpired(now: now))
+        XCTAssertTrue(expired.isExpired(now: now))
+        let pruned = CityFactPayload.pruneCache(["a": fresh, "b": older, "c": expired], maxEntries: 1, now: now)
+        XCTAssertEqual(Array(pruned.keys), ["a"])
+
+        // Pure CityInspectorSummary builds compact non-truncating daylight, distance & population tiles
+        let dec = Date(timeIntervalSince1970: 1798482000)
+        let ct = InspectedCity(name: "Cape Town", zoneID: "Africa/Johannesburg", lat: -33.92, lon: 18.42, country: "South Africa", population: 4_800_000)
+        let summary = CityInspectorSummary.build(
+            for: ct,
+            at: dec,
+            homeCoord: GeoPoint(lat: 34.05, lon: -118.24),
+            isHome: false,
+            tzAbbr: "SAST",
+            offsetText: "+10h",
+            hour24: false,
+            metric: false
+        )
+        XCTAssertEqual(summary.subtitle, "South Africa · SAST +10h")
+        XCTAssertTrue(summary.daylight.detail.contains("↑"))
+        XCTAssertTrue(summary.daylight.detail.contains("a"))
+        XCTAssertTrue(summary.daylight.detail.contains("p"))
+        XCTAssertTrue(summary.distance.value.hasSuffix("mi"))
+        XCTAssertTrue(summary.distance.detail.contains("flight"))
+        XCTAssertEqual(summary.population.value, "4.8M")
+        XCTAssertTrue(summary.offlineFallbackFact.contains("South Africa"))
+
+        // Formatters
+        XCTAssertEqual(CityFactsClient.formatPopulation(4_900_000), "4.9M")
+        XCTAssertEqual(CityFactsClient.formatPopulation(77_400), "77k")
+        XCTAssertEqual(CityFactsClient.formatPopulation(0), "—")
+        XCTAssertEqual(CityFactsClient.formatCoordinates(lat: -34.04, lon: 23.05), "34.0°S, 23.1°E")
+        XCTAssertEqual(CityFactsClient.formatDaylightDuration(minutes: 864), "14h 24m")
+        XCTAssertEqual(CityFactsClient.formatCompactSunTime(337, hour24: false), "5:37a")
+        XCTAssertEqual(CityFactsClient.formatCompactSunTime(1200, hour24: false), "8:00p")
+        XCTAssertEqual(CityFactsClient.formatCompactSunTime(1200, hour24: true), "20:00")
     }
 }

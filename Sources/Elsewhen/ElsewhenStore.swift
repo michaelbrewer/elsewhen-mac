@@ -13,13 +13,24 @@ final class ElsewhenStore: ObservableObject {
         static let hour24 = "elsewhen.hour24.v1"
         static let offsetMode = "elsewhen.offsetMode.v1"
         static let tempUnit = "elsewhen.tempUnit.v1"
+        static let factsCache = "elsewhen.cityFactsCache.v1"
     }
 
     let dataset = WorldDataset.shared
     private let persist: Bool
 
-    @Published var cities: [TrackedCity] { didSet { if persist { saveCities() } } }
-    @Published var homeCity: TrackedCity { didSet { if persist { saveHome() } } }
+    @Published var cities: [TrackedCity] {
+        didSet {
+            rebuildPriorityGlobeCities()
+            if persist { saveCities() }
+        }
+    }
+    @Published var homeCity: TrackedCity {
+        didSet {
+            rebuildPriorityGlobeCities()
+            if persist { saveHome() }
+        }
+    }
     @Published var menuBarMode: MenuBarMode {
         didSet { if persist { UserDefaults.standard.set(menuBarMode.rawValue, forKey: Keys.menuBarMode) } }
     }
@@ -39,8 +50,22 @@ final class ElsewhenStore: ObservableObject {
     @Published var slowMotionTransition: Bool = false
     @Published var focusCityID: UUID? = nil
     @Published var weather: [String: WeatherReading] = [:]
-    @Published var sessionCities: [WorldCity] = []
+    @Published var sessionCities: [WorldCity] = [] {
+        didSet { rebuildPriorityGlobeCities() }
+    }
     @Published var isPopoverOpen: Bool = false
+
+    // Cached small priority list (~5-10 home/tracked/session cities) so 60fps globe frames never copy 33k cities.
+    private(set) var priorityGlobeCities: [WorldCity] = []
+    private(set) var priorityCityKeySet: Set<String> = []
+    var selectedGlobeCity: WorldCity? = nil
+
+    // Slide-up City Inspector Sheet state & cached Wikipedia facts
+    @Published var inspectedCity: InspectedCity? = nil
+    @Published var inspectedFactIndex: Int = 0
+    @Published var isLoadingFact: Bool = false
+    @Published var remoteFactsCache: [String: CityFactPayload] = [:]
+    private var factTask: Task<Void, Never>?
 
     // Shared UI search & globe command state (driven by clicks and hotkeys)
     @Published var addingCity: Bool = false
@@ -112,6 +137,15 @@ final class ElsewhenStore: ObservableObject {
         } else {
             self.tempUnit = TempUnit.systemDefault
         }
+
+        if persist,
+           let data = defaults.data(forKey: Keys.factsCache),
+           let decoded = try? JSONDecoder().decode([String: CityFactPayload].self, from: data) {
+            let now = Date()
+            self.remoteFactsCache = decoded.filter { !$0.value.isExpired(now: now) }
+        }
+
+        rebuildPriorityGlobeCities()
 
         if persist {
             scheduleNextMinuteTick()
@@ -194,8 +228,9 @@ final class ElsewhenStore: ObservableObject {
         }
     }
 
-    /// Merges home, tracked cities, session jumps, and bundled world cities keyed by canonical `name|zoneID`.
-    var mergedGlobeCities: [WorldCity] {
+    /// Rebuilds only the tiny priority city list (home + tracked + session jumps) on mutation,
+    /// keeping 60fps globe drawing O(1) with respect to the 33,840-city dataset.
+    private func rebuildPriorityGlobeCities() {
         var result: [WorldCity] = []
         var seen = Set<String>()
 
@@ -205,22 +240,154 @@ final class ElsewhenStore: ObservableObject {
         }
 
         if let lat = homeCity.lat, let lon = homeCity.lon {
-            append(WorldCity(name: homeCity.name, zoneID: homeCity.zoneID, lat: lat, lon: lon, rank: 0))
+            let exact = dataset.exactCity(named: homeCity.name, zoneID: homeCity.zoneID)
+            append(WorldCity(
+                name: homeCity.name,
+                zoneID: homeCity.zoneID,
+                lat: lat,
+                lon: lon,
+                rank: 0,
+                country: exact?.country ?? homeCity.region ?? "",
+                population: homeCity.population ?? exact?.population ?? 0
+            ))
         }
         for c in cities {
+            let exact = dataset.exactCity(named: c.name, zoneID: c.zoneID)
             if let lat = c.lat, let lon = c.lon {
-                append(WorldCity(name: c.name, zoneID: c.zoneID, lat: lat, lon: lon, rank: 0))
-            } else if let match = dataset.city(named: c.name, zoneID: c.zoneID) {
-                append(WorldCity(name: c.name, zoneID: c.zoneID, lat: match.lat, lon: match.lon, rank: 0))
+                append(WorldCity(
+                    name: c.name,
+                    zoneID: c.zoneID,
+                    lat: lat,
+                    lon: lon,
+                    rank: 0,
+                    country: exact?.country ?? c.region ?? "",
+                    population: c.population ?? exact?.population ?? 0
+                ))
+            } else if let match = exact ?? dataset.city(forZoneID: c.zoneID) {
+                append(WorldCity(
+                    name: c.name,
+                    zoneID: c.zoneID,
+                    lat: match.lat,
+                    lon: match.lon,
+                    rank: 0,
+                    country: exact?.country ?? c.region ?? "",
+                    population: c.population ?? exact?.population ?? 0
+                ))
             }
         }
         for c in sessionCities {
             append(c)
         }
-        for c in dataset.cities {
-            append(c)
+        priorityGlobeCities = result
+        priorityCityKeySet = seen
+    }
+
+    // MARK: - City Inspector & Facts
+
+    func inspect(tracked city: TrackedCity) {
+        let exact = dataset.exactCity(named: city.name, zoneID: city.zoneID)
+        let target = InspectedCity(
+            name: city.name,
+            zoneID: city.zoneID,
+            lat: city.lat ?? exact?.lat,
+            lon: city.lon ?? exact?.lon,
+            country: exact?.country ?? city.region ?? "",
+            population: city.population ?? exact?.population ?? 0
+        )
+        openInspector(for: target)
+    }
+
+    func inspect(worldCity city: WorldCity) {
+        let target = InspectedCity(
+            name: city.name,
+            zoneID: city.zoneID,
+            lat: city.lat,
+            lon: city.lon,
+            country: city.country,
+            population: city.population
+        )
+        openInspector(for: target)
+    }
+
+    func openInspector(for target: InspectedCity) {
+        addingCity = false
+        choosingHome = false
+        jumpSearchActive = false
+        clearPlaceSearch()
+        factTask?.cancel()
+        inspectedFactIndex = 0
+
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animate {
+            withAnimation(.easeOut(duration: 0.22)) {
+                inspectedCity = target
+            }
+        } else {
+            inspectedCity = target
         }
-        return result
+
+        // Fast path: curated offline facts or fresh Wikipedia cache hit
+        if factPayload(for: target) != nil {
+            isLoadingFact = false
+            return
+        }
+
+        guard persist else {
+            isLoadingFact = false
+            return
+        }
+
+        isLoadingFact = true
+        let key = target.id
+        factTask = Task { [weak self] in
+            let fetched = await CityFactsClient.fetchWikipediaFact(city: target.name, country: target.country)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                if let fetched {
+                    self.remoteFactsCache[key] = fetched
+                    self.pruneAndSaveFactsCache()
+                }
+                if self.inspectedCity?.id == key {
+                    self.isLoadingFact = false
+                }
+            }
+        }
+    }
+
+    func closeInspector() {
+        factTask?.cancel()
+        isLoadingFact = false
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animate {
+            withAnimation(.easeOut(duration: 0.18)) {
+                inspectedCity = nil
+            }
+        } else {
+            inspectedCity = nil
+        }
+    }
+
+    func nextInspectedFact() {
+        inspectedFactIndex += 1
+    }
+
+    func factPayload(for city: InspectedCity) -> CityFactPayload? {
+        if let curated = CityFactsStore.shared.curatedFacts(name: city.name, zoneID: city.zoneID) {
+            return CityFactPayload(facts: curated, sourceLabel: "Curated")
+        }
+        if let cached = remoteFactsCache[city.id], !cached.isExpired() {
+            return cached
+        }
+        return nil
+    }
+
+    private func pruneAndSaveFactsCache() {
+        guard persist else { return }
+        remoteFactsCache = CityFactPayload.pruneCache(remoteFactsCache, maxEntries: 200)
+        if let data = try? JSONEncoder().encode(remoteFactsCache) {
+            UserDefaults.standard.set(data, forKey: Keys.factsCache)
+        }
     }
 
     // MARK: - Popover lifecycle & minute-aligned timer
@@ -235,6 +402,7 @@ final class ElsewhenStore: ObservableObject {
             addingCity = false
             choosingHome = false
             jumpSearchActive = false
+            closeInspector()
             clearPlaceSearch()
         }
     }
@@ -287,7 +455,7 @@ final class ElsewhenStore: ObservableObject {
         return (lat, lon)
     }
 
-    func addCity(name: String, zoneID: String, lat: Double?, lon: Double?, region: String? = nil) {
+    func addCity(name: String, zoneID: String, lat: Double?, lon: Double?, region: String? = nil, population: Int? = nil) {
         guard let city = CityListRules.addCity(
             to: &cities,
             name: name,
@@ -295,6 +463,7 @@ final class ElsewhenStore: ObservableObject {
             lat: lat,
             lon: lon,
             region: region,
+            population: population,
             dataset: dataset
         ) else {
             return
@@ -314,9 +483,11 @@ final class ElsewhenStore: ObservableObject {
         }
     }
 
-    func setHome(name: String, zoneID: String, lat: Double?, lon: Double?, region: String? = nil) {
+    func setHome(name: String, zoneID: String, lat: Double?, lon: Double?, region: String? = nil, population: Int? = nil) {
         let (rLat, rLon) = resolveBundledCoords(name: name, zoneID: zoneID, lat: lat, lon: lon)
-        homeCity = TrackedCity(name: name, zoneID: zoneID, lat: rLat, lon: rLon, region: region)
+        let exact = dataset.exactCity(named: name, zoneID: zoneID)
+        let resolvedPop = (population ?? 0) > 0 ? population : (exact.flatMap { $0.population > 0 ? $0.population : nil })
+        homeCity = TrackedCity(name: name, zoneID: zoneID, lat: rLat, lon: rLon, region: region, population: resolvedPop)
         focusCityID = nil
         refreshWeatherAndCoordinates()
     }
@@ -351,6 +522,7 @@ final class ElsewhenStore: ObservableObject {
         addingCity = false
         choosingHome = false
         jumpSearchActive = false
+        closeInspector()
         clearPlaceSearch()
         slowMotionTransition = slow
         globeMode.toggle()
@@ -380,8 +552,20 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func perform(_ action: HotkeyAction, closePopover: () -> Void) {
+        // While the modal City Inspector Sheet is open, only I and Esc dismiss it so hidden rows cannot be mutated.
+        if inspectedCity != nil {
+            switch action {
+            case .escape, .inspectCity:
+                closeInspector()
+            default:
+                break
+            }
+            return
+        }
+
         switch action {
         case .jumpToCity:
+            closeInspector()
             addingCity = false
             choosingHome = false
             clearPlaceSearch()
@@ -392,6 +576,7 @@ final class ElsewhenStore: ObservableObject {
             }
             jumpSearchActive = true
         case .addCity:
+            closeInspector()
             choosingHome = false
             jumpSearchActive = false
             clearPlaceSearch()
@@ -400,6 +585,7 @@ final class ElsewhenStore: ObservableObject {
             }
             withAnimation(.easeOut(duration: 0.14)) { addingCity = true }
         case .setHome:
+            closeInspector()
             addingCity = false
             jumpSearchActive = false
             clearPlaceSearch()
@@ -427,12 +613,22 @@ final class ElsewhenStore: ObservableObject {
             toggleOffsetMode()
         case .toggleTempUnit:
             toggleTempUnit()
+        case .inspectCity:
+            if inspectedCity != nil {
+                closeInspector()
+            } else if globeMode, let sel = selectedGlobeCity {
+                inspect(worldCity: sel)
+            } else {
+                inspect(tracked: heroTargetCity)
+            }
         case .refreshWeather:
             refreshWeatherAndCoordinates(force: true)
         case .removeFocusedCity:
             removeFocusedCity()
         case .escape:
-            if addingCity || choosingHome || jumpSearchActive {
+            if inspectedCity != nil {
+                closeInspector()
+            } else if addingCity || choosingHome || jumpSearchActive {
                 addingCity = false
                 choosingHome = false
                 jumpSearchActive = false

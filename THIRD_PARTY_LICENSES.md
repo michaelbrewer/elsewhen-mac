@@ -23,3 +23,13 @@
 ## Open-Meteo
 - Geocoding & Weather Forecast APIs: https://open-meteo.com/
 - Data provided under CC BY 4.0 for non-commercial use. Commercial deployments require an Open-Meteo commercial license.
+
+## GeoNames
+- Source: https://download.geonames.org/export/dump/ (`cities15000.zip`, `countryInfo.txt`)
+- License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+- Used: expanded offline 33,800+ city & town catalog (`cities.tsv`) with population metadata.
+
+## Wikipedia
+- REST Summary API: https://en.wikipedia.org/api/rest_v1/
+- License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+- Used: optional on-demand city summaries in the City Inspector Sheet for towns not covered by bundled curated facts.

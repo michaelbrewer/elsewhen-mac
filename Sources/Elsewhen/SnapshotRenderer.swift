@@ -116,6 +116,24 @@ enum SnapshotRenderer {
         )
         store.jumpSearchActive = false
 
+        // 9. Slide-Up City Inspector Sheet (Cape Town curated fact + stat tiles)
+        if let capeTown = store.dataset.city(named: "Cape Town", zoneID: "Africa/Johannesburg") {
+            store.inspect(worldCity: capeTown)
+            render(
+                view: ElsewhenPopoverView(store: store, globeSpinOverride: 23.05, globeLatOverride: -33.2, globeZoomOverride: 5.0),
+                appearance: .darkAqua,
+                to: dirURL.appendingPathComponent("app_inspector_sheet_dark.png")
+            )
+            store.closeInspector()
+        }
+
+        // 10. 6.5x Ultra-Zoom Rank-5 GeoNames towns over Western Cape
+        render(
+            view: ElsewhenPopoverView(store: store, globeSpinOverride: 19.2, globeLatOverride: -33.9, globeZoomOverride: 6.5),
+            appearance: .darkAqua,
+            to: dirURL.appendingPathComponent("app_globe_ultra_zoom_dark.png")
+        )
+
         print("SNAPSHOTS_OK \(outputDir)")
     }
 

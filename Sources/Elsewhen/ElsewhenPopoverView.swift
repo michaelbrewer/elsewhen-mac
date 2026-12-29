@@ -64,7 +64,8 @@ struct ElsewhenPopoverView: View {
                         zoneID: pick.zoneID,
                         lat: pick.lat,
                         lon: pick.lon,
-                        region: pick.region
+                        region: pick.region,
+                        population: pick.population
                     )
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -97,6 +98,23 @@ struct ElsewhenPopoverView: View {
         .padding(.top, 10)
         .padding(.bottom, 10)
         .frame(width: 374, height: 556)
+        .overlay {
+            if let inspected = store.inspectedCity {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.32)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.closeInspector()
+                        }
+
+                    CityInspectorSheetView(city: inspected, store: store)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 46)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .zIndex(10)
+            }
+        }
         .onAppear {
             zoomProgress = store.globeMode ? 1.0 : 0.0
             let targetLon = store.heroTargetCity.lon ?? 0
@@ -336,7 +354,8 @@ struct ElsewhenPopoverView: View {
                         zoneID: pick.zoneID,
                         lat: pick.lat,
                         lon: pick.lon,
-                        region: pick.region
+                        region: pick.region,
+                        population: pick.population
                     )
                 }
                 .scaleEffect(addKnock.scale)
@@ -444,6 +463,7 @@ struct ElsewhenPopoverView: View {
                     Text("↑ / ↓ — Select city (⌫ remove)")
                     Text("+ / − / 1 — Zoom globe / reset")
                     Text("T / U / F — 12h·24h / UTC / °F·°C")
+                    Text("I — Inspect city facts & solar details")
                     Text("R — Refresh weather · Esc — Back")
                 }
 

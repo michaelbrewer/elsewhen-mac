@@ -8,6 +8,7 @@ public struct TrackedCity: Codable, Equatable, Hashable, Identifiable, Sendable 
     public var lon: Double?
     public var region: String?
     public var pinnedInMenuBar: Bool
+    public var population: Int?
 
     public init(
         id: UUID = UUID(),
@@ -16,7 +17,8 @@ public struct TrackedCity: Codable, Equatable, Hashable, Identifiable, Sendable 
         lat: Double? = nil,
         lon: Double? = nil,
         region: String? = nil,
-        pinnedInMenuBar: Bool = false
+        pinnedInMenuBar: Bool = false,
+        population: Int? = nil
     ) {
         self.id = id
         self.name = name
@@ -25,10 +27,11 @@ public struct TrackedCity: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.lon = lon
         self.region = region
         self.pinnedInMenuBar = pinnedInMenuBar
+        self.population = population
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, zoneID, lat, lon, region, pinnedInMenuBar
+        case id, name, zoneID, lat, lon, region, pinnedInMenuBar, population
     }
 
     public init(from decoder: Decoder) throws {
@@ -40,6 +43,7 @@ public struct TrackedCity: Codable, Equatable, Hashable, Identifiable, Sendable 
         self.lon = try c.decodeIfPresent(Double.self, forKey: .lon)
         self.region = try c.decodeIfPresent(String.self, forKey: .region)
         self.pinnedInMenuBar = try c.decodeIfPresent(Bool.self, forKey: .pinnedInMenuBar) ?? false
+        self.population = try c.decodeIfPresent(Int.self, forKey: .population)
     }
 
     public static func canonicalKey(name: String, zoneID: String) -> String {
@@ -67,6 +71,7 @@ public enum CityListRules {
         lat: Double?,
         lon: Double?,
         region: String? = nil,
+        population: Int? = nil,
         dataset: WorldDataset = .shared
     ) -> TrackedCity? {
         let baseKey = TrackedCity.canonicalKey(name: name, zoneID: zoneID)
@@ -86,18 +91,21 @@ public enum CityListRules {
 
         var resolvedLat = lat
         var resolvedLon = lon
+        let exactMatch = dataset.exactCity(named: name, zoneID: zoneID)
         if resolvedLat == nil || resolvedLon == nil,
-           let match = dataset.city(named: name, zoneID: zoneID) {
+           let match = exactMatch ?? dataset.city(forZoneID: zoneID) {
             resolvedLat = match.lat
             resolvedLon = match.lon
         }
+        let resolvedPop = (population ?? 0) > 0 ? population : (exactMatch.flatMap { $0.population > 0 ? $0.population : nil })
 
         let city = TrackedCity(
             name: finalName,
             zoneID: zoneID,
             lat: resolvedLat,
             lon: resolvedLon,
-            region: region
+            region: region,
+            population: resolvedPop
         )
         cities.append(city)
         return city

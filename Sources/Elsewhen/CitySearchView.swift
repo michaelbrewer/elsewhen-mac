@@ -7,6 +7,7 @@ struct SearchPick {
     let lat: Double?
     let lon: Double?
     let region: String?
+    let population: Int
 }
 
 /// Unified city / timezone / Open-Meteo town search box used for Add City, Set Home, and Globe Jump.
@@ -272,7 +273,8 @@ struct CitySearchView: View {
             zoneID: place.zoneID,
             lat: place.lat,
             lon: place.lon,
-            region: place.region ?? place.country
+            region: place.region ?? place.country,
+            population: place.population
         )
     }
 
@@ -282,7 +284,8 @@ struct CitySearchView: View {
             zoneID: opt.zoneID,
             lat: opt.lat,
             lon: opt.lon,
-            region: opt.country.isEmpty ? nil : opt.country
+            region: opt.country.isEmpty ? nil : opt.country,
+            population: opt.population
         )
     }
 

@@ -1,0 +1,322 @@
+{
+  "knysna|africa/johannesburg": [
+    "Lagoon town framed by the sandstone Knysna Heads — home to the endangered Knysna seahorse and ancient Outeniqua yellowwood forests.",
+    "Hosts the annual Knysna Oyster Festival each winter and once served as a booming 19th-century timber port along South Africa's Garden Route."
+  ],
+  "cape town|africa/johannesburg": [
+    "Table Mountain's flat sandstone summit is ~260 million years old — older than the Himalayas — and hosts more plant species than the entire United Kingdom.",
+    "Home to Boulders Beach's mainland colony of African penguins and the dramatic meeting region of the cold Benguela and warm Agulhas ocean currents."
+  ],
+  "johannesburg|africa/johannesburg": [
+    "One of the world's largest urban man-made forests, with over 10 million planted trees across the highveld plateau at 1,753 m elevation.",
+    "Founded during the 1886 Witwatersrand gold rush, which ultimately produced roughly a third of all gold ever mined on Earth."
+  ],
+  "durban|africa/johannesburg": [
+    "Boasts Africa's busiest shipping port and is the birthplace of bunny chow — a hollowed-out loaf of bread filled with fragrant curry.",
+    "Its Golden Mile beachfront enjoys warm Indian Ocean water year-round thanks to the southward-flowing Agulhas Current."
+  ],
+  "pretoria|africa/johannesburg": [
+    "Known as the Jacaranda City for the ~70,000 purple-blossoming jacaranda trees that line its streets every October.",
+    "Serves as South Africa's administrative capital and is home to the landmark sandstone Union Buildings overlooking the city."
+  ],
+  "stellenbosch|africa/johannesburg": [
+    "South Africa's second-oldest town (founded 1679), famous for oak-lined avenues, Cape Dutch architecture, and the country's premier wine route.",
+    "Surrounded by the dramatic Jonkershoek and Simonsberg mountain ranges just 50 km east of Cape Town."
+  ],
+  "hermanus|africa/johannesburg": [
+    "Widely ranked among the world's top land-based whale-watching spots, where southern right whales calve right off the cliff path from June to November.",
+    "Still employs the world's only official Whale Crier, who blows a dried kelp horn to signal fresh sightings along Walker Bay."
+  ],
+  "gqeberha|africa/johannesburg": [
+    "Formerly Port Elizabeth, nicknamed 'The Friendly City' and 'The Windy City' on the sweeping shores of Algoa Bay.",
+    "Marks the eastern gateway to the Garden Route and sits minutes from Addo Elephant National Park, home to over 600 elephants."
+  ],
+  "george|africa/johannesburg": [
+    "Heart of the Garden Route, tucked between the towering Outeniqua Mountains and Indian Ocean beaches like Victoria Bay and Wilderness.",
+    "Renowned across Africa for championship golf courses including Fancourt and lush indigenous mountain fynbos trails."
+  ],
+  "plettenberg bay|africa/johannesburg": [
+    "Named 'Bahia Formosa' (Beautiful Bay) by Portuguese explorers in 1488, bordered by the wild sandstone cliffs of Robberg Nature Reserve.",
+    "Pods of bottlenose and humpback dolphins patrol its sweeping sandy bay nearly every morning."
+  ],
+  "bloemfontein|africa/johannesburg": [
+    "South Africa's judicial capital, nicknamed the 'City of Roses' for its abundant rose gardens and annual rose festival.",
+    "Birthplace of J. R. R. Tolkien in 1892, who spent his earliest years here before moving to England."
+  ],
+  "kimberley|africa/johannesburg": [
+    "Home to the Big Hole — one of the deepest hand-dug excavations on Earth, carved during the 1870s diamond rush.",
+    "Became the first city in the Southern Hemisphere to install electric street lights in 1882."
+  ],
+  "franschhoek|africa/johannesburg": [
+    "Settled by French Huguenot refugees in 1688, earning its name 'French Corner' and a reputation as South Africa's culinary and wine capital.",
+    "Its historic Wine Tram links centuries-old vineyard estates tucked beneath steep Drakenstein peaks."
+  ],
+  "mossel bay|africa/johannesburg": [
+    "Site of Bartolomeu Dias's 1488 landing and the famous Post Office Tree — a 500-year-old milkwood where sailors left letters in an old boot.",
+    "Archaeological caves at Pinnacle Point preserve some of the earliest evidence of modern human coastal life (~164,000 years ago)."
+  ],
+  "oudtshoorn|africa/johannesburg": [
+    "The ostrich capital of the world in the semi-arid Klein Karoo, famous for ornate Victorian 'feather palaces' built during the 1900s plume boom.",
+    "Gateway to the vast limestone chambers of the Cango Caves and the dramatic Swartberg Mountain Pass."
+  ],
+  "tokyo|asia/tokyo": [
+    "Has more Michelin-starred restaurants than any other city on Earth, and Shinjuku Station handles over 3.5 million passengers every day.",
+    "The world's most populous metropolitan area, yet remains dotted with quiet Shinto shrines, cedar parks, and neighborhood vending machines."
+  ],
+  "kyoto|asia/tokyo": [
+    "Served as Japan's imperial capital for over a thousand years (794–1868) and preserves more than 1,600 Buddhist temples and 400 Shinto shrines.",
+    "Home to Fushimi Inari's thousands of vermilion torii gates and the historic geisha districts of Gion."
+  ],
+  "osaka|asia/tokyo": [
+    "Known as 'Tenka no Daidokoro' (the nation's kitchen), celebrated for street-food classics like takoyaki and okonomiyaki along neon-lit Dotonbori.",
+    "Anchored by Osaka Castle, whose massive stone walls played a pivotal role in Japan's 16th-century unification."
+  ],
+  "london|europe/london": [
+    "Home to the Prime Meridian (0° longitude) at Greenwich, the reference point from which global time zones and UTC are measured.",
+    "Opened the world's first underground passenger railway — the Metropolitan Line — in January 1863."
+  ],
+  "edinburgh|europe/london": [
+    "Built across extinct volcanic crags including Arthur's Seat and Castle Rock, with a medieval Old Town stacked directly alongside a Georgian New Town.",
+    "Hosts the Edinburgh Festival Fringe every August — the largest performing-arts festival on the planet."
+  ],
+  "new york|america/new_york": [
+    "Over 800 languages are spoken across its five boroughs, making it the most linguistically diverse city in human history.",
+    "Central Park covers 843 acres — larger than the entire principality of Monaco."
+  ],
+  "los angeles|america/los_angeles": [
+    "The only major city bisected by a wild mountain range (the Santa Monica Mountains), allowing skiing and surfing on the same winter day.",
+    "Its La Brea Tar Pits in the middle of Wilshire Boulevard have preserved Ice Age mammoths and saber-toothed cats for over 40,000 years."
+  ],
+  "san francisco|america/los_angeles": [
+    "Its signature summer fog has an unofficial local name ('Karl') and is driven by hot Central Valley air pulling cool Pacific mist through the Golden Gate.",
+    "The Golden Gate Bridge's famous color is actually an engineered shade called 'International Orange', chosen for visibility in fog."
+  ],
+  "chicago|america/chicago": [
+    "Reversed the flow of the Chicago River in 1900 using an engineering canal system so it drains away from Lake Michigan.",
+    "Birthplace of the modern steel-frame skyscraper, starting with the 10-story Home Insurance Building in 1885."
+  ],
+  "seattle|america/los_angeles": [
+    "Gets less annual rainfall than New York, Miami, or Houston — its reputation comes from persistent light winter drizzle and overcast skies.",
+    "Built directly atop an older 19th-century street level after the Great Fire of 1889; you can still tour the original underground sidewalks."
+  ],
+  "miami|america/new_york": [
+    "The only major US city founded by a woman — Julia Tuttle, who convinced Henry Flagler to extend his railroad south in 1896.",
+    "Sits directly beside two national parks: the Everglades subtropical wetlands and underwater Biscayne National Park."
+  ],
+  "austin|america/chicago": [
+    "Home to North America's largest urban bat colony — up to 1.5 million Mexican free-tailed bats emerge from under Congress Avenue Bridge at dusk.",
+    "Known as the Live Music Capital of the World, hosting SXSW and Austin City Limits every year."
+  ],
+  "boston|america/new_york": [
+    "Opened America's first subway tunnel (Tremont Street) in 1897 and its oldest public park, Boston Common, in 1634.",
+    "Much of Back Bay and downtown sits on reclaimed tidal mudflats engineered during the 19th century."
+  ],
+  "honolulu|pacific/honolulu": [
+    "One of the most isolated major cities on Earth — over 2,390 miles from the nearest continental landmass.",
+    "Home to Iolani Palace, the only official royal palace located inside the United States."
+  ],
+  "anchorage|america/anchorage": [
+    "Swings from nearly 19.5 hours of daylight at the June solstice to just 5.5 hours in late December.",
+    "Lake Hood in Anchorage is the busiest seaplane base in the world, averaging ~190 flights a day."
+  ],
+  "toronto|america/toronto": [
+    "More than half of Toronto's residents were born outside Canada, giving rise to vibrant neighborhoods from Little Italy to Koreatown.",
+    "PATH — its downtown underground pedestrian network — spans 30 km of climate-controlled walkways and shops."
+  ],
+  "vancouver|america/vancouver": [
+    "Framed by the Coast Mountains and Pacific Ocean, with 1,000-acre Stanley Park jutting straight out of the downtown core.",
+    "Consistently ranks among the world's greenest cities, powered overwhelmingly by hydroelectricity."
+  ],
+  "montreal|america/toronto": [
+    "The second-largest primarily French-speaking city in the world after Paris, built on an island in the Saint Lawrence River.",
+    "Named after Mount Royal, the three-peaked hill rising in the center of the city."
+  ],
+  "paris|europe/paris": [
+    "The Eiffel Tower grows up to 15 cm taller during hot summer days due to thermal expansion of its puddle-iron lattice.",
+    "All 470+ parks and over 37 bridges span the Seine, while street distances across France are measured from Point Zéro outside Notre-Dame."
+  ],
+  "amsterdam|europe/amsterdam": [
+    "Contains more than 100 km of canals and over 1,500 bridges — more bridges than Venice — with more bicycles than residents.",
+    "Many historic canal houses tilt slightly forward by design so furniture could be hoisted up by roof hooks without scraping facades."
+  ],
+  "berlin|europe/berlin": [
+    "Has roughly 960 bridges across its rivers and canals and more museums than rainy days in an average year.",
+    "Former Tempelhof Airport's vast runways in the middle of the city are now one of the world's largest urban parks."
+  ],
+  "munich|europe/berlin": [
+    "Surfers ride a permanent standing river wave year-round on the Eisbach canal inside the Englischer Garten — larger than Central Park.",
+    "Oktoberfest actually begins in mid-September, dating back to the 1810 royal wedding celebration of Crown Prince Ludwig."
+  ],
+  "copenhagen|europe/copenhagen": [
+    "Over 60% of commuters cycle to work or school daily across dedicated elevated bike superhighways.",
+    "Home to Tivoli Gardens (opened 1843), the second-oldest operating amusement park in the world."
+  ],
+  "stockholm|europe/stockholm": [
+    "Spread across 14 islands connected by 57 bridges where Lake Mälaren meets the Baltic Sea.",
+    "Its metro system doubles as a 110-km underground art gallery, with over 90 stations carved and painted directly into bedrock."
+  ],
+  "oslo|europe/oslo": [
+    "More than two-thirds of Oslo's municipal area is protected forest, lakes, and hills reachable directly by subway.",
+    "Hosts the annual Nobel Peace Prize ceremony at Oslo City Hall every December 10."
+  ],
+  "reykjavik|atlantic/reykjavik": [
+    "The world's northernmost capital of a sovereign state (64°N), heated almost entirely by natural geothermal hot springs.",
+    "Enjoys nearly 21 hours of continuous daylight around the June solstice and frequent aurora borealis in winter."
+  ],
+  "zurich|europe/zurich": [
+    "More than 1,200 public drinking fountains flow continuously with crisp spring and alpine lake water.",
+    "Consistently ranks at the top of global quality-of-life indexes, framed by Lake Zurich and snow-capped Alps."
+  ],
+  "vienna|europe/vienna": [
+    "The only major capital city with substantial commercial vineyards inside its city limits — over 600 hectares of vines.",
+    "Historic musical crossroads where Mozart, Beethoven, Haydn, Schubert, and Brahms all lived and composed."
+  ],
+  "rome|europe/rome": [
+    "Encloses an entire independent country — Vatican City — within its municipal borders.",
+    "Roughly €1.5 million in coins is tossed into the Trevi Fountain every year and collected to fund local charities."
+  ],
+  "milan|europe/rome": [
+    "Its Gothic Duomo di Milano took nearly six centuries to complete (1386–1965) and is crowned with 135 marble spires.",
+    "Leonardo da Vinci spent 17 years here, painting The Last Supper on the refectory wall of Santa Maria delle Grazie."
+  ],
+  "madrid|europe/madrid": [
+    "At 667 m elevation, Madrid is the highest-altitude major capital in the European Union.",
+    "Home to Sobrino de Botín (founded 1725), recognized by Guinness World Records as the world's oldest continuously operating restaurant."
+  ],
+  "barcelona|europe/madrid": [
+    "Antoni Gaudí's Sagrada Família has been under construction since 1882 — longer than the Great Pyramid of Giza took to build.",
+    "Its distinctive chamfered octagonal Eixample blocks were designed in 1859 to maximize sunlight, airflow, and wide turning corners."
+  ],
+  "lisbon|europe/lisbon": [
+    "One of Europe's oldest cities — predating Rome by centuries — built across seven steep hills overlooking the Tagus estuary.",
+    "Its iconic yellow Tram 28 has rattled up Alfama's narrow cobblestone slopes since the 1930s."
+  ],
+  "dublin|europe/dublin": [
+    "Trinity College's Long Room library houses over 200,000 ancient books alongside the illuminated 9th-century Book of Kells.",
+    "A UNESCO City of Literature that produced James Joyce, Oscar Wilde, Samuel Beckett, and W. B. Yeats."
+  ],
+  "prague|europe/prague": [
+    "Its 1410 Astronomical Clock in Old Town Square is the oldest working astronomical clock in the world.",
+    "Nicknamed the 'City of a Hundred Spires', though modern counts put the number closer to a thousand."
+  ],
+  "athens|europe/athens": [
+    "Continuously inhabited for over 5,000 years, crowned by the 5th-century BC Parthenon atop the rocky Acropolis.",
+    "Hosted the first modern Olympic Games in 1896 inside the all-marble Panathenaic Stadium."
+  ],
+  "istanbul|europe/istanbul": [
+    "The world's only major metropolis straddling two continents — Europe and Asia — separated by the bustling Bosphorus Strait.",
+    "Served as imperial capital for three successive empires: Roman, Byzantine, and Ottoman, for nearly 1,600 years."
+  ],
+  "cairo|africa/cairo": [
+    "Stands beside the Great Pyramid of Giza — the oldest of the Seven Wonders of the Ancient World and the only one still intact.",
+    "Al-Azhar University, founded here in 970 CE, is among the oldest continuously operating universities on Earth."
+  ],
+  "nairobi|africa/nairobi": [
+    "The only capital city in the world with a full wildlife national park — complete with lions, rhinos, and giraffes — right inside its city borders.",
+    "Its high 1,795 m elevation gives it famously mild, spring-like evenings year-round despite sitting near the Equator."
+  ],
+  "marrakech|africa/casablanca": [
+    "Known as the 'Red City' for its ochre-red rammed-earth ramparts built in the 12th century, backed by the snow-dusted High Atlas Mountains.",
+    "Jemaa el-Fnaa square transforms every sunset into an open-air theater of musicians, storytellers, and sizzling food stalls."
+  ],
+  "lagos|africa/lagos": [
+    "Africa's largest megacity and powerhouse of Nollywood cinema, Afrobeats music, and West African tech startups.",
+    "Built around a sprawling coastal lagoon system connecting Victoria Island, Ikoyi, and the mainland via dramatic bridges."
+  ],
+  "addis ababa|africa/addis_ababa": [
+    "At 2,355 m elevation, it's Africa's highest capital and the diplomatic headquarters of the African Union.",
+    "Ethiopia runs on a unique 13-month calendar and traditional 12-hour clock that starts counting at dawn (6:00 AM)."
+  ],
+  "dubai|asia/dubai": [
+    "Home to the 828-meter Burj Khalifa — so tall you can watch the sunset twice in one evening by riding the elevator from the base to the top.",
+    "Transformed from a quiet pearl-diving creek town in the 1960s into one of the world's busiest global aviation crossroads."
+  ],
+  "singapore|asia/singapore": [
+    "One of only three surviving sovereign city-states, blending tropical rainforest reserves and Supertrees directly into a dense skyline.",
+    "Jewel Changi Airport features the Rain Vortex — the world's tallest indoor waterfall at 40 meters."
+  ],
+  "hong kong|asia/hong_kong": [
+    "Has more skyscrapers than any other city on Earth, yet roughly 75% of its territory is lush green country parks and rugged islands.",
+    "Its iconic Star Ferry has crossed Victoria Harbour between Kowloon and Hong Kong Island continuously since 1888."
+  ],
+  "bangkok|asia/bangkok": [
+    "Holds the Guinness World Record for the longest ceremonial city name in the world — 168 letters in Thai, shortened locally to Krung Thep.",
+    "Combines gilded 18th-century riverfront temples with elevated Skytrains and one of the planet's richest street-food cultures."
+  ],
+  "seoul|asia/seoul": [
+    "Surrounded by granite peaks like Bukhansan National Park that sit right inside the metropolitan transit network.",
+    "Five grand Joseon-era royal palaces stand minutes from 24-hour neon markets and cutting-edge semiconductor corridors."
+  ],
+  "taipei|asia/taipei": [
+    "Taipei 101's 660-metric-ton gold steel pendulum damps typhoon winds and earthquakes — and visitors can view it right inside the tower.",
+    "Famed for bustling night markets, volcanic Beitou hot springs, and forested tea hills reachable by gondola."
+  ],
+  "shanghai|asia/shanghai": [
+    "The Bund's 1920s Art Deco waterfront faces Pudong's futuristic skyscrapers — built almost entirely since 1990 — across the Huangpu River.",
+    "Operates the world's fastest commercial maglev train, gliding from Pudong Airport at up to 300–430 km/h."
+  ],
+  "beijing|asia/shanghai": [
+    "The Forbidden City contains 980 historic wooden palace buildings and over 8,700 rooms built without a single iron nail.",
+    "The only city in history to have hosted both the Summer (2008) and Winter (2022) Olympic Games."
+  ],
+  "mumbai|asia/kolkata": [
+    "Originally an archipelago of seven islands merged via centuries of land reclamation into India's financial and Bollywood capital.",
+    "Its famous dabbawala network delivers ~200,000 home-cooked lunches daily with legendary near-zero error accuracy."
+  ],
+  "bengaluru|asia/kolkata": [
+    "Known as India's 'Garden City' and Silicon Valley, sitting on a 920 m plateau that gives it markedly cooler breezes than coastal cities.",
+    "Lalbagh Botanical Garden houses a 3-billion-year-old peninsular gneiss rock outcrop alongside century-old glasshouse blooms."
+  ],
+  "sydney|australia/sydney": [
+    "The Sydney Opera House's iconic sails are covered with over one million self-cleaning Swedish ceramic tiles.",
+    "Sydney Harbour is the world's deepest natural harbor, with more than 100 tucked-away sandy beaches along its 240 km shoreline."
+  ],
+  "melbourne|australia/melbourne": [
+    "Operates the world's largest urban tram network (~250 km of track) and is famous for hidden espresso laneways and 'four seasons in one day'.",
+    "The Melbourne Cricket Ground (MCG) holds over 100,000 spectators and hosted the 1956 Summer Olympics."
+  ],
+  "perth|australia/perth": [
+    "One of the sunniest major cities on Earth (over 3,200 sunshine hours a year) and one of the most geographically remote.",
+    "Just offshore, Rottnest Island is home to the smiling quokka — a friendly marsupial found almost nowhere else in the wild."
+  ],
+  "auckland|pacific/auckland": [
+    "Built across an active volcanic field of 53 dormant cones, straddling two separate harbors on both the Tasman Sea and Pacific Ocean.",
+    "Nicknamed the 'City of Sails' for having one of the highest rates of boat ownership per capita in the world."
+  ],
+  "wellington|pacific/auckland": [
+    "The world's southernmost capital of a sovereign state (41.3°S), perched on the famously breezy Cook Strait.",
+    "Home to Zealandia — the world's first fully fenced urban ecosanctuary restoring native kiwi and tuatara right beside downtown."
+  ],
+  "queenstown|pacific/auckland": [
+    "Birthplace of commercial bungee jumping at Kawarau Gorge Bridge in 1988, framed by Lake Wakatipu and The Remarkables peaks.",
+    "Lake Wakatipu's waters gently rise and fall ~12 cm every 27 minutes due to a natural standing-wave seiche."
+  ],
+  "são paulo|america/sao_paulo": [
+    "The largest city in the Southern Hemisphere and home to the largest Japanese community outside Japan, centered in Liberdade.",
+    "Boasts the busiest urban helicopter fleet on Earth, crisscrossing its vast sea of high-rises."
+  ],
+  "rio de janeiro|america/sao_paulo": [
+    "Tijuca National Park — one of the world's largest urban rainforests — was hand-replanted in the 19th century to protect the city's water supply.",
+    "Christ the Redeemer crowns the 710-meter granite peak of Corcovado overlooking Sugarloaf Mountain and Copacabana."
+  ],
+  "buenos aires|america/argentina/buenos_aires": [
+    "Has more bookstores per capita than almost any other city on Earth, including El Ateneo Grand Splendid inside a 1919 theater.",
+    "Birthplace of tango in its historic La Boca and San Telmo neighborhoods along the wide Río de la Plata."
+  ],
+  "mexico city|america/mexico_city": [
+    "Built atop the ancient Aztec island capital of Tenochtitlan in a 2,240-meter high-altitude valley surrounded by snow-capped volcanoes.",
+    "Chapultepec Park is one of the oldest and largest city parks in the Western Hemisphere, holding museums and a hilltop castle."
+  ],
+  "santiago|america/santiago": [
+    "Framed by the dramatic 6,000-meter snow-covered Andes immediately to the east and coastal wine valleys just an hour west.",
+    "Cerro San Cristóbal rises 300 m straight out of central Santiago, connected by a 1925 funicular and aerial cable car."
+  ],
+  "bogotá|america/bogota": [
+    "At 2,640 m in the Andean highlands, its Sunday Ciclovía closes over 120 km of city streets exclusively to cyclists and pedestrians.",
+    "Home to the Museo del Oro, holding more than 55,000 pre-Hispanic gold and emerald artifacts."
+  ],
+  "lima|america/lima": [
+    "Perches on desert cliffs above the Pacific Ocean where rain almost never falls (~6 mm/year), yet sea mist keeps coastal parks green.",
+    "Widely hailed as South America's culinary capital — birthplace of ceviche and Nikkei Peruvian-Japanese cuisine."
+  ]
+}

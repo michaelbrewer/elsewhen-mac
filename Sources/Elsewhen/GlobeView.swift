@@ -35,11 +35,14 @@ struct GlobeView: View {
     @State private var flightToLat: Double = 0
     private let flightDuration: TimeInterval = 0.65
 
-    @State private var selectedID: String? = nil
+    @State private var selectedCity: WorldCity? = nil
+    @State private var selectedDatasetIndex: Int? = nil
     @State private var footerHovered: Bool = false
     @State private var footerMoonHovered: Bool = false
     @State private var sessionRegions: [String: String] = [:]
     @State private var frameTimer: Timer? = nil
+
+    private var selectedID: String? { selectedCity?.id }
 
     private let minZoom: Double = 1.0
     private let maxZoom: Double = 8.0
@@ -53,10 +56,9 @@ struct GlobeView: View {
     }
 
     var body: some View {
-        let cities = store.mergedGlobeCities
+        let priority = store.priorityGlobeCities
         let homeKey = store.homeKey
         let tracked = store.trackedKeySet
-        let selectedCity = selectedID.flatMap { id in cities.first { $0.id == id } }
 
         VStack(spacing: 8) {
             GeometryReader { geo in
@@ -66,7 +68,7 @@ struct GlobeView: View {
                 let lod = GlobeLOD.forZoom(zoomScale)
                 let sub = SolarMath.subsolarPoint(at: store.effectiveNow)
                 let plotted = computePlotted(
-                    cities: cities,
+                    priority: priority,
                     homeKey: homeKey,
                     tracked: tracked,
                     lod: lod,
@@ -74,7 +76,7 @@ struct GlobeView: View {
                     sphereRadius: sphereRadius
                 )
                 let labels = isMoving ? [] : computeLabels(
-                    cities: cities,
+                    priority: priority,
                     plotted: plotted,
                     lod: lod,
                     viewportRadius: viewportRadius
@@ -83,7 +85,7 @@ struct GlobeView: View {
                     guard lod.hideUnlabeledMinorPins && !isMoving else { return plotted }
                     let labeledIndices = Set(labels.map(\.index))
                     return plotted.filter { p in
-                        let c = cities[p.index]
+                        let c = cityAt(p.index, priority: priority)
                         return c.id == homeKey || tracked.contains(c.id) || c.id == selectedID || labeledIndices.contains(p.index)
                     }
                 }()
@@ -97,7 +99,7 @@ struct GlobeView: View {
                         drawGlobe(
                             ctx: &ctx,
                             size: canvasSize,
-                            cities: cities,
+                            priority: priority,
                             homeKey: homeKey,
                             tracked: tracked,
                             lod: lod,
@@ -113,7 +115,7 @@ struct GlobeView: View {
                     .offset(y: discDropY)
                     .contentShape(Rectangle())
                     .overlay(
-                        ScrollWheelZoomOverlay(isEnabled: !store.jumpSearchActive) { deltaY in
+                        ScrollWheelZoomOverlay(isEnabled: !store.jumpSearchActive && store.inspectedCity == nil) { deltaY in
                             let factor = exp(deltaY * 0.012)
                             zoomScale = max(minZoom, min(maxZoom, zoomScale * factor))
                             pinchBaseZoom = zoomScale
@@ -155,7 +157,7 @@ struct GlobeView: View {
                                     let cy = value.location.y - size.height / 2.0
                                     pickCity(
                                         at: CGPoint(x: cx, y: cy),
-                                        cities: cities,
+                                        priority: priority,
                                         plotted: visiblePlotted,
                                         labels: labels
                                     )
@@ -250,13 +252,13 @@ struct GlobeView: View {
                 shortcutHint: "J",
                 isActive: $store.jumpSearchActive
             ) { pick in
-                jumpTo(pick, cities: cities)
+                jumpTo(pick, priority: priority)
             }
             .opacity(chromeOpacity)
             .zIndex(2)
         }
         .onAppear {
-            aimInitialTarget(cities: cities)
+            aimInitialTarget(priority: priority)
         }
         .onChange(of: store.globeZoomCommand?.id) { _, _ in
             guard let cmd = store.globeZoomCommand else { return }
@@ -286,7 +288,7 @@ struct GlobeView: View {
     private func drawGlobe(
         ctx: inout GraphicsContext,
         size: CGSize,
-        cities: [WorldCity],
+        priority: [WorldCity],
         homeKey: String,
         tracked: Set<String>,
         lod: GlobeLOD,
@@ -471,7 +473,7 @@ struct GlobeView: View {
             // City pins: full brightness for labeled/tracked/home/selected; whisper-subtle dots for unlabeled secondary towns.
             let labeledIndices = Set(labels.map(\.index))
             for p in plotted {
-                let city = cities[p.index]
+                let city = cityAt(p.index, priority: priority)
                 let isHome = city.id == homeKey
                 let isTracked = tracked.contains(city.id)
                 let isSel = city.id == selectedID
@@ -531,7 +533,7 @@ struct GlobeView: View {
             if !labels.isEmpty {
                 drawLabels(
                     layer: &layer,
-                    cities: cities,
+                    priority: priority,
                     homeKey: homeKey,
                     tracked: tracked,
                     labels: labels,
@@ -542,7 +544,7 @@ struct GlobeView: View {
                     landTextLayer.clip(to: landPath)
                     drawLabels(
                         layer: &landTextLayer,
-                        cities: cities,
+                        priority: priority,
                         homeKey: homeKey,
                         tracked: tracked,
                         labels: labels,
@@ -560,7 +562,7 @@ struct GlobeView: View {
 
     private func drawLabels(
         layer: inout GraphicsContext,
-        cities: [WorldCity],
+        priority: [WorldCity],
         homeKey: String,
         tracked: Set<String>,
         labels: [PlacedLabel],
@@ -569,7 +571,7 @@ struct GlobeView: View {
         onlyDaylight: Bool = false
     ) {
         for placed in labels {
-            let city = cities[placed.index]
+            let city = cityAt(placed.index, priority: priority)
             if onlyDaylight && !SolarMath.isDaylight(lat: city.lat, lon: city.lon, subsolar: subsolar) {
                 continue
             }
@@ -589,10 +591,29 @@ struct GlobeView: View {
         }
     }
 
-    // MARK: - City Plotted Points & Hit Testing
+    // MARK: - City Plotted Points & Hit Testing (Zero-Copy Rank-Sliced + Spatial Cone)
+
+    private func cityAt(_ combinedIndex: Int, priority: [WorldCity]) -> WorldCity {
+        if combinedIndex < priority.count {
+            return priority[combinedIndex]
+        }
+        return store.dataset.cities[combinedIndex - priority.count]
+    }
+
+    private func setSelectedCity(_ city: WorldCity?, datasetIndex: Int? = nil) {
+        selectedCity = city
+        if let datasetIndex {
+            selectedDatasetIndex = datasetIndex
+        } else if let city {
+            selectedDatasetIndex = store.dataset.exactCityIndex(named: city.name, zoneID: city.zoneID)
+        } else {
+            selectedDatasetIndex = nil
+        }
+        store.selectedGlobeCity = city
+    }
 
     private func computePlotted(
-        cities: [WorldCity],
+        priority: [WorldCity],
         homeKey: String,
         tracked: Set<String>,
         lod: GlobeLOD,
@@ -600,15 +621,50 @@ struct GlobeView: View {
         sphereRadius: Double
     ) -> [DeclutterCandidate] {
         var candidates: [DeclutterCandidate] = []
-        candidates.reserveCapacity(min(cities.count, 160))
+        candidates.reserveCapacity(160)
         let maxR = viewportRadius - 4.0
-        for (i, city) in cities.enumerated() {
-            let must = city.id == homeKey || tracked.contains(city.id) || city.id == selectedID
-            guard must || city.rank <= lod.maxCityRank else { continue }
+        let priorityKeys = store.priorityCityKeySet
+        let selKey = selectedID
+
+        // 1. Always evaluate priority cities (home + tracked + session jumps, typically 5-10 items).
+        for (i, city) in priority.enumerated() {
             let p = SolarMath.project(lat: city.lat, lon: city.lon, spin: spin, viewLat: viewLat, radius: sphereRadius)
             guard p.visible, hypot(p.x, p.y) <= maxR else { continue }
+            let must = city.id == homeKey || tracked.contains(city.id) || city.id == selKey
             candidates.append(DeclutterCandidate(index: i, x: p.x, y: p.y, cosc: p.cosc, rank: city.rank, keep: must))
         }
+
+        // 2. Evaluate only the LOD rank slice inside the visible angular cap (skips rank 5 during active drag/inertia).
+        let effectiveMaxRank = isMoving ? min(lod.maxCityRank, 4) : lod.maxCityRank
+        let halfAngle = GlobeLOD.visibleHalfAngleDegrees(forZoom: zoomScale)
+        let dsIndices = store.dataset.candidateCityIndices(
+            maxRank: effectiveMaxRank,
+            viewLat: viewLat,
+            viewLon: spin,
+            halfAngleDeg: halfAngle
+        )
+        let dsCities = store.dataset.cities
+        let offset = priority.count
+        var sawSelected = selKey.map { priorityKeys.contains($0) } ?? true
+
+        for dsIdx in dsIndices {
+            let city = dsCities[dsIdx]
+            if priorityKeys.contains(city.id) { continue }
+            let isSel = city.id == selKey
+            if isSel { sawSelected = true }
+            let p = SolarMath.project(lat: city.lat, lon: city.lon, spin: spin, viewLat: viewLat, radius: sphereRadius)
+            guard p.visible, hypot(p.x, p.y) <= maxR else { continue }
+            candidates.append(DeclutterCandidate(index: offset + dsIdx, x: p.x, y: p.y, cosc: p.cosc, rank: city.rank, keep: isSel))
+        }
+
+        // 3. O(1) retention of a lower-rank selected city if user zoomed back out or is actively dragging.
+        if !sawSelected, let sel = selectedCity, let dsIdx = selectedDatasetIndex, dsCities.indices.contains(dsIdx) {
+            let p = SolarMath.project(lat: sel.lat, lon: sel.lon, spin: spin, viewLat: viewLat, radius: sphereRadius)
+            if p.visible, hypot(p.x, p.y) <= maxR {
+                candidates.append(DeclutterCandidate(index: offset + dsIdx, x: p.x, y: p.y, cosc: p.cosc, rank: sel.rank, keep: true))
+            }
+        }
+
         candidates.sort { a, b in
             if a.keep != b.keep { return a.keep }
             if a.rank != b.rank { return a.rank < b.rank }
@@ -618,14 +674,14 @@ struct GlobeView: View {
     }
 
     private func computeLabels(
-        cities: [WorldCity],
+        priority: [WorldCity],
         plotted: [DeclutterCandidate],
         lod: GlobeLOD,
         viewportRadius: Double
     ) -> [PlacedLabel] {
         var candidates: [LabelCandidate] = []
         for p in plotted where p.cosc >= 0.12 {
-            let city = cities[p.index]
+            let city = cityAt(p.index, priority: priority)
             candidates.append(LabelCandidate(
                 index: p.index,
                 name: city.name,
@@ -647,12 +703,12 @@ struct GlobeView: View {
 
     private func pickCity(
         at pt: CGPoint,
-        cities: [WorldCity],
+        priority: [WorldCity],
         plotted: [DeclutterCandidate],
         labels: [PlacedLabel]
     ) {
         for label in labels where label.box.insetBy(dx: -3, dy: -3).contains(pt) {
-            selectAndFly(index: label.index, cities: cities)
+            selectAndFly(index: label.index, priority: priority)
             return
         }
         var bestIdx = -1
@@ -665,20 +721,22 @@ struct GlobeView: View {
             }
         }
         if bestIdx >= 0 {
-            selectAndFly(index: bestIdx, cities: cities)
+            selectAndFly(index: bestIdx, priority: priority)
         } else {
-            selectedID = nil
+            setSelectedCity(nil)
         }
     }
 
-    private func selectAndFly(index: Int, cities: [WorldCity]) {
-        guard cities.indices.contains(index) else { return }
-        let city = cities[index]
-        selectedID = city.id
+    private func selectAndFly(index: Int, priority: [WorldCity]) {
+        let totalCount = priority.count + store.dataset.cities.count
+        guard index >= 0 && index < totalCount else { return }
+        let city = cityAt(index, priority: priority)
+        let dsIdx = index >= priority.count ? (index - priority.count) : nil
+        setSelectedCity(city, datasetIndex: dsIdx)
         flyTo(lat: city.lat, lon: city.lon)
     }
 
-    private func aimInitialTarget(cities: [WorldCity]) {
+    private func aimInitialTarget(priority: [WorldCity]) {
         #if DEBUG
         if let s = initialSpinOverride, let v = initialViewLatOverride {
             spin = s
@@ -688,9 +746,9 @@ struct GlobeView: View {
                 pinchBaseZoom = z
             }
             let maxRank = GlobeLOD.forZoom(zoomScale).maxCityRank
-            let eligible = cities.filter { $0.rank <= maxRank }
-            if let nearest = eligible.min(by: { hypot($0.lat - v, $0.lon - s) < hypot($1.lat - v, $1.lon - s) }) {
-                selectedID = nearest.id
+            let slice = store.dataset.citiesSlice(maxRank: maxRank)
+            if let nearest = slice.min(by: { hypot($0.lat - v, $0.lon - s) < hypot($1.lat - v, $1.lon - s) }) {
+                setSelectedCity(nearest)
             }
             return
         }
@@ -698,15 +756,16 @@ struct GlobeView: View {
 
         let target = store.heroTargetCity
         if let lat = target.lat, let lon = target.lon {
-            if let match = cities.first(where: { $0.id == target.factsKey }) {
-                selectedID = match.id
+            if let match = priority.first(where: { $0.id == target.factsKey })
+                ?? store.dataset.city(named: target.name, zoneID: target.zoneID) {
+                setSelectedCity(match)
             }
             // Start offset west and smoothly spin into your current location with its marker dot
             spin = lon - 115.0
             viewLat = max(-60, min(60, lat * 0.45))
             flyTo(lat: lat, lon: lon)
-        } else if let first = cities.first {
-            selectedID = first.id
+        } else if let first = priority.first ?? store.dataset.cities.first {
+            setSelectedCity(first)
             spin = first.lon - 115.0
             viewLat = max(-60, min(60, first.lat * 0.45))
             flyTo(lat: first.lat, lon: first.lon)
@@ -723,29 +782,47 @@ struct GlobeView: View {
         startFrameLoopIfNeeded()
     }
 
-    private func jumpTo(_ pick: SearchPick, cities: [WorldCity]) {
+    private func jumpTo(_ pick: SearchPick, priority: [WorldCity]) {
         let key = TrackedCity.canonicalKey(name: pick.name, zoneID: pick.zoneID)
         if let lat = pick.lat, let lon = pick.lon {
             if let region = pick.region { sessionRegions[key] = region }
-            if let existing = cities.first(where: { $0.id == key }) {
-                selectedID = existing.id
+            if let existing = priority.first(where: { $0.id == key })
+                ?? store.dataset.exactCity(named: pick.name, zoneID: pick.zoneID) {
+                setSelectedCity(existing)
                 flyTo(lat: existing.lat, lon: existing.lon)
             } else {
-                let sessionCity = WorldCity(name: pick.name, zoneID: pick.zoneID, lat: lat, lon: lon, rank: 0)
+                let sessionCity = WorldCity(
+                    name: pick.name,
+                    zoneID: pick.zoneID,
+                    lat: lat,
+                    lon: lon,
+                    rank: 0,
+                    country: pick.region ?? "",
+                    population: pick.population
+                )
                 store.addSessionCity(sessionCity)
-                selectedID = sessionCity.id
+                setSelectedCity(sessionCity)
                 flyTo(lat: lat, lon: lon)
             }
-        } else if let existing = cities.first(where: { $0.zoneID == pick.zoneID }) {
-            selectedID = existing.id
+        } else if let existing = priority.first(where: { $0.zoneID == pick.zoneID })
+            ?? store.dataset.city(forZoneID: pick.zoneID) {
+            setSelectedCity(existing)
             flyTo(lat: existing.lat, lon: existing.lon)
         } else {
             Task {
                 if let place = await store.resolveRemotePlace(name: pick.name, zoneID: pick.zoneID) {
-                    let sessionCity = WorldCity(name: pick.name, zoneID: pick.zoneID, lat: place.lat, lon: place.lon, rank: 0)
+                    let sessionCity = WorldCity(
+                        name: pick.name,
+                        zoneID: pick.zoneID,
+                        lat: place.lat,
+                        lon: place.lon,
+                        rank: 0,
+                        country: place.country ?? place.region ?? "",
+                        population: place.population
+                    )
                     if let region = place.region ?? place.country { sessionRegions[sessionCity.id] = region }
                     store.addSessionCity(sessionCity)
-                    selectedID = sessionCity.id
+                    setSelectedCity(sessionCity)
                     flyTo(lat: place.lat, lon: place.lon)
                 }
             }
@@ -928,7 +1005,8 @@ struct GlobeView: View {
                                 zoneID: city.zoneID,
                                 lat: city.lat,
                                 lon: city.lon,
-                                region: sessionRegions[city.id]
+                                region: sessionRegions[city.id] ?? (city.country.isEmpty ? nil : city.country),
+                                population: city.population > 0 ? city.population : nil
                             )
                         } label: {
                             Text("+ Track")
@@ -940,6 +1018,16 @@ struct GlobeView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    Button {
+                        store.inspect(worldCity: city)
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("City facts & solar details (I)")
                 }
 
                 Button {

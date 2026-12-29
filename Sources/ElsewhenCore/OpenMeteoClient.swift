@@ -8,6 +8,7 @@ public struct GeocodedPlace: Equatable, Hashable, Identifiable, Sendable {
     public let zoneID: String
     public let lat: Double
     public let lon: Double
+    public let population: Int
 
     public init(
         name: String,
@@ -15,7 +16,8 @@ public struct GeocodedPlace: Equatable, Hashable, Identifiable, Sendable {
         country: String?,
         zoneID: String,
         lat: Double,
-        lon: Double
+        lon: Double,
+        population: Int = 0
     ) {
         self.id = "\(name)|\(region ?? "")|\(country ?? "")|\(zoneID)|\(lat),\(lon)"
         self.name = name
@@ -24,6 +26,7 @@ public struct GeocodedPlace: Equatable, Hashable, Identifiable, Sendable {
         self.zoneID = zoneID
         self.lat = lat
         self.lon = lon
+        self.population = population
     }
 
     public var subtitle: String {
@@ -47,6 +50,7 @@ public enum OpenMeteoClient {
         let latitude: Double?
         let longitude: Double?
         let feature_code: String?
+        let population: Int?
     }
 
     private struct ForecastItem: Decodable {
@@ -57,7 +61,7 @@ public enum OpenMeteoClient {
         let current: Current?
     }
 
-    public static func geocodeURL(query: String, count: Int = 6) -> URL? {
+    public static func geocodeURL(query: String, count: Int = 10) -> URL? {
         var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
         components?.queryItems = [
             URLQueryItem(name: "count", value: "\(count)"),
@@ -105,7 +109,8 @@ public enum OpenMeteoClient {
                     country: item.country,
                     zoneID: tz,
                     lat: lat,
-                    lon: lon
+                    lon: lon,
+                    population: item.population ?? 0
                 ),
                 isPopulated
             )

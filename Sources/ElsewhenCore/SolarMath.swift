@@ -138,17 +138,35 @@ public struct GlobeLOD: Equatable, Sendable {
                 graticuleStep: 15.0,
                 hideUnlabeledMinorPins: false
             )
-        } else {
+        } else if zoom < 5.5 {
             return GlobeLOD(
                 maxCityRank: 4,
                 minPinDist: 17.0,
                 maxLabels: 17,
-                borderOpacity: 0.40,
+                borderOpacity: 0.42,
                 borderWidth: 0.85,
                 graticuleStep: 10.0,
                 hideUnlabeledMinorPins: false
             )
+        } else {
+            return GlobeLOD(
+                maxCityRank: 5,
+                minPinDist: 16.0,
+                maxLabels: 20,
+                borderOpacity: 0.50,
+                borderWidth: 0.92,
+                graticuleStep: 5.0,
+                hideUnlabeledMinorPins: false
+            )
         }
+    }
+
+    /// Angular half-cone (in degrees) visible around the globe center at `zoom`, with a safety margin
+    /// so off-cap rank-5 cities are rejected before trig projection.
+    public static func visibleHalfAngleDegrees(forZoom zoom: Double) -> Double {
+        let z = max(1.0, zoom)
+        if z <= 1.05 { return 95.0 }
+        return asin(min(1.0, 1.0 / z)) / SolarMath.deg + 4.0
     }
 }
 
