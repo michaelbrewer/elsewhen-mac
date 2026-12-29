@@ -217,6 +217,64 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertEqual(parsedMulti["B"]?.kind, .snow)
         XCTAssertEqual(ClockMath.formatTemperature(celsius: 0, unit: .fahrenheit), "32°F")
         XCTAssertEqual(ClockMath.formatTemperature(celsius: 20.4, unit: .celsius), "20°C")
+
+        // Forecast URL requests hourly series covering -48h past through +72h+ future
+        let url = OpenMeteoClient.forecastURL(coords: [GeoPoint(lat: -34.04, lon: 23.05)])
+        XCTAssertNotNil(url)
+        let query = url?.query ?? ""
+        XCTAssertTrue(query.contains("hourly=temperature_2m,weather_code"))
+        XCTAssertTrue(query.contains("past_days=2"))
+        XCTAssertTrue(query.contains("forecast_days=4"))
+        XCTAssertTrue(query.contains("timeformat=unixtime"))
+
+        // Hourly forecast decoding + O(log n) interpolation for live, future, past, and out-of-range dates
+        let t0: TimeInterval = 1_800_000_000
+        let hourlyForecast = """
+        {
+          "current": {"temperature_2m": 20.0, "weather_code": 0},
+          "hourly": {
+            "time": [\(Int(t0 - 7200)), \(Int(t0 - 3600)), \(Int(t0)), \(Int(t0 + 3600)), \(Int(t0 + 7200))],
+            "temperature_2m": [14.0, 16.0, 20.0, 24.0, 22.0],
+            "weather_code": [61, 3, 0, 2, 63]
+          }
+        }
+        """.data(using: .utf8)!
+        let parsedHourly = OpenMeteoClient.parseForecastJSON(
+            hourlyForecast,
+            keys: ["Knysna|Africa/Johannesburg"],
+            coords: [GeoPoint(lat: -34.04, lon: 23.05)]
+        )
+        guard let reading = parsedHourly["Knysna|Africa/Johannesburg"] else {
+            XCTFail("Expected hourly reading")
+            return
+        }
+        XCTAssertEqual(reading.hourly.count, 5)
+
+        // Live mode returns current observation (not forecast)
+        let liveSnap = reading.snapshot(at: Date(timeIntervalSince1970: t0 + 1800), isScrubbed: false)
+        XCTAssertEqual(liveSnap?.celsius, 20.0)
+        XCTAssertEqual(liveSnap?.weatherCode, 0)
+        XCTAssertEqual(liveSnap?.isForecast, false)
+
+        // Scrubbed forward +1h 15m -> 25% between 24.0 (+1h, code 2) and 22.0 (+2h, code 63) -> 23.5°C, nearest code 2
+        let futureSnap = reading.snapshot(at: Date(timeIntervalSince1970: t0 + 4500), isScrubbed: true)
+        XCTAssertEqual(futureSnap?.celsius ?? 0, 23.5, accuracy: 0.05)
+        XCTAssertEqual(futureSnap?.weatherCode, 2)
+        XCTAssertEqual(futureSnap?.isForecast, true)
+
+        // Scrubbed backward -1h 45m -> 25% from -2h (14.0, code 61) toward -1h (16.0, code 3) -> 14.5°C, nearest code 61
+        let pastSnap = reading.snapshot(at: Date(timeIntervalSince1970: t0 - 6300), isScrubbed: true)
+        XCTAssertEqual(pastSnap?.celsius ?? 0, 14.5, accuracy: 0.05)
+        XCTAssertEqual(pastSnap?.weatherCode, 61)
+        XCTAssertEqual(pastSnap?.isForecast, true)
+
+        // Boundary endpoints + 30-minute edge grace stay valid; beyond grace returns nil
+        XCTAssertEqual(reading.snapshot(at: Date(timeIntervalSince1970: t0 - 7200), isScrubbed: true)?.celsius, 14.0)
+        XCTAssertEqual(reading.snapshot(at: Date(timeIntervalSince1970: t0 + 7200), isScrubbed: true)?.celsius, 22.0)
+        XCTAssertEqual(reading.snapshot(at: Date(timeIntervalSince1970: t0 + 7200 + 1800), isScrubbed: true)?.celsius, 22.0)
+        XCTAssertNil(reading.snapshot(at: Date(timeIntervalSince1970: t0 - 7200 - 1801), isScrubbed: true))
+        XCTAssertNil(reading.snapshot(at: Date(timeIntervalSince1970: t0 + 7200 + 1801), isScrubbed: true))
+        XCTAssertNil(parsedSingle["Kyoto|Asia/Tokyo"]?.snapshot(at: Date(timeIntervalSince1970: t0), isScrubbed: true))
     }
 
     func testTimeAwareLocalGreetings() {
@@ -344,6 +402,9 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertEqual(HotkeyRouter.action(characters: "f", keyCode: 3, globeMode: false), .toggleTempUnit)
         XCTAssertEqual(HotkeyRouter.action(characters: "i", keyCode: 34, globeMode: false), .inspectCity)
         XCTAssertEqual(HotkeyRouter.action(characters: "I", keyCode: 34, globeMode: true), .inspectCity)
+        XCTAssertEqual(HotkeyRouter.action(characters: ",", keyCode: 43, globeMode: false), .toggleSettings)
+        XCTAssertEqual(HotkeyRouter.action(characters: ",", keyCode: 43, globeMode: true), .toggleSettings)
+        XCTAssertEqual(HotkeyRouter.action(characters: ",", keyCode: 43, command: true, globeMode: false), .toggleSettings)
         XCTAssertEqual(HotkeyRouter.action(characters: "u", keyCode: 32, globeMode: false), .toggleOffsetMode)
         XCTAssertEqual(HotkeyRouter.action(characters: nil, keyCode: HotkeyRouter.keyEscape, globeMode: true), .escape)
 

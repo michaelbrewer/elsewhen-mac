@@ -13,6 +13,8 @@ final class ElsewhenStore: ObservableObject {
         static let hour24 = "elsewhen.hour24.v1"
         static let offsetMode = "elsewhen.offsetMode.v1"
         static let tempUnit = "elsewhen.tempUnit.v1"
+        static let showWeather = "elsewhen.showWeather.v1"
+        static let showInterestingFacts = "elsewhen.showInterestingFacts.v1"
         static let factsCache = "elsewhen.cityFactsCache.v1"
     }
 
@@ -43,6 +45,25 @@ final class ElsewhenStore: ObservableObject {
     @Published var tempUnit: TempUnit {
         didSet { if persist { UserDefaults.standard.set(tempUnit.rawValue, forKey: Keys.tempUnit) } }
     }
+    @Published var showWeather: Bool {
+        didSet {
+            if persist { UserDefaults.standard.set(showWeather, forKey: Keys.showWeather) }
+            if showWeather {
+                if persist { refreshWeatherAndCoordinates() }
+            } else {
+                weatherTask?.cancel()
+            }
+        }
+    }
+    @Published var showInterestingFacts: Bool {
+        didSet {
+            if persist { UserDefaults.standard.set(showInterestingFacts, forKey: Keys.showInterestingFacts) }
+            if !showInterestingFacts {
+                closeInspector()
+            }
+        }
+    }
+    @Published var showingSettings: Bool = false
 
     @Published var now: Date = Date()
     @Published var scrubMinutes: Double = 0
@@ -136,6 +157,18 @@ final class ElsewhenStore: ObservableObject {
             self.tempUnit = unit
         } else {
             self.tempUnit = TempUnit.systemDefault
+        }
+
+        if persist, defaults.object(forKey: Keys.showWeather) != nil {
+            self.showWeather = defaults.bool(forKey: Keys.showWeather)
+        } else {
+            self.showWeather = true
+        }
+
+        if persist, defaults.object(forKey: Keys.showInterestingFacts) != nil {
+            self.showInterestingFacts = defaults.bool(forKey: Keys.showInterestingFacts)
+        } else {
+            self.showInterestingFacts = true
         }
 
         if persist,
@@ -310,6 +343,7 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func openInspector(for target: InspectedCity) {
+        guard showInterestingFacts else { return }
         addingCity = false
         choosingHome = false
         jumpSearchActive = false
@@ -392,6 +426,23 @@ final class ElsewhenStore: ObservableObject {
 
     // MARK: - Popover lifecycle & minute-aligned timer
 
+    func openSettings() {
+        addingCity = false
+        choosingHome = false
+        jumpSearchActive = false
+        closeInspector()
+        clearPlaceSearch()
+        withAnimation(.easeOut(duration: 0.16)) {
+            showingSettings = true
+        }
+    }
+
+    func closeSettings() {
+        withAnimation(.easeOut(duration: 0.16)) {
+            showingSettings = false
+        }
+    }
+
     func setPopoverOpen(_ open: Bool) {
         isPopoverOpen = open
         now = Date()
@@ -402,6 +453,7 @@ final class ElsewhenStore: ObservableObject {
             addingCity = false
             choosingHome = false
             jumpSearchActive = false
+            showingSettings = false
             closeInspector()
             clearPlaceSearch()
         }
@@ -552,6 +604,17 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func perform(_ action: HotkeyAction, closePopover: () -> Void) {
+        // While Settings is open, only Escape or ',' dismisses it cleanly.
+        if showingSettings {
+            switch action {
+            case .escape, .toggleSettings:
+                closeSettings()
+            default:
+                break
+            }
+            return
+        }
+
         // While the modal City Inspector Sheet is open, only I and Esc dismiss it so hidden rows cannot be mutated.
         if inspectedCity != nil {
             switch action {
@@ -614,6 +677,7 @@ final class ElsewhenStore: ObservableObject {
         case .toggleTempUnit:
             toggleTempUnit()
         case .inspectCity:
+            guard showInterestingFacts else { return }
             if inspectedCity != nil {
                 closeInspector()
             } else if globeMode, let sel = selectedGlobeCity {
@@ -621,8 +685,10 @@ final class ElsewhenStore: ObservableObject {
             } else {
                 inspect(tracked: heroTargetCity)
             }
+        case .toggleSettings:
+            if showingSettings { closeSettings() } else { openSettings() }
         case .refreshWeather:
-            refreshWeatherAndCoordinates(force: true)
+            if showWeather { refreshWeatherAndCoordinates(force: true) }
         case .removeFocusedCity:
             removeFocusedCity()
         case .escape:
@@ -743,7 +809,8 @@ final class ElsewhenStore: ObservableObject {
                 }
             }
 
-            // 2. Batch-fetch weather for stale entries
+            // 2. Batch-fetch weather (current + ±48h hourly) only when Weather is enabled
+            guard self.showWeather else { return }
             let now = Date()
             var entries: [(key: String, coord: GeoPoint)] = []
             var seen = Set<String>()

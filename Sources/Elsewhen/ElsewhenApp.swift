@@ -121,7 +121,9 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         )
         .receive(on: RunLoop.main)
         .sink { [weak self] _, _, _, _ in
-            self?.updateStatusItem(force: false)
+            DispatchQueue.main.async {
+                self?.updateStatusItem(force: false)
+            }
         }
         .store(in: &cancellables)
         store.$cities
@@ -131,7 +133,9 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.updateStatusItem(force: true)
+                DispatchQueue.main.async {
+                    self?.updateStatusItem(force: true)
+                }
             }
             .store(in: &cancellables)
     }
@@ -180,16 +184,23 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
             ))
         }
 
-        if parts.isEmpty {
-            button.title = ""
-            button.imagePosition = .imageOnly
-        } else {
-            let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .regular)
-            button.attributedTitle = NSAttributedString(
-                string: " " + parts.joined(separator: "  ·  "),
-                attributes: [.font: font]
-            )
-            button.imagePosition = .imageLeading
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0
+            ctx.allowsImplicitAnimation = false
+            if parts.isEmpty {
+                button.title = ""
+                button.imagePosition = .imageOnly
+            } else {
+                let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular), weight: .regular)
+                button.attributedTitle = NSAttributedString(
+                    string: " " + parts.joined(separator: "  ·  "),
+                    attributes: [.font: font]
+                )
+                button.imagePosition = .imageLeading
+            }
+            if popover?.isShown == true {
+                button.superview?.layoutSubtreeIfNeeded()
+            }
         }
     }
 
@@ -212,7 +223,7 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         } else {
             store.setPopoverOpen(true)
             NSApp.activate(ignoringOtherApps: true)
-            pop.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            pop.show(relativeTo: .zero, of: button, preferredEdge: .minY)
             pop.contentViewController?.view.window?.makeKey()
         }
     }
@@ -223,16 +234,13 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
 
     private func showContextMenu() {
         let menu = NSMenu()
-        let toggleTitle = store.menuBarMode == .globeOnly
-            ? "Show Date, Time & Globe in Menu Bar"
-            : "Show Globe Only in Menu Bar"
-        let toggleItem = NSMenuItem(title: toggleTitle, action: #selector(menuToggleBarMode), keyEquivalent: "")
-        toggleItem.target = self
-        menu.addItem(toggleItem)
-
         let globeItem = NSMenuItem(title: "Open Globe View", action: #selector(menuOpenGlobe), keyEquivalent: "")
         globeItem.target = self
         menu.addItem(globeItem)
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
 
         if !store.pinnedCities.isEmpty {
             let unpinItem = NSMenuItem(title: "Unpin Extra Menu Bar Clocks", action: #selector(menuUnpinAll), keyEquivalent: "")
@@ -257,10 +265,14 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         statusItem?.menu = nil
     }
 
-    @objc private func menuToggleBarMode() { store.toggleMenuBarMode() }
     @objc private func menuOpenGlobe() {
+        store.showingSettings = false
         store.globeMode = true
         if popover?.isShown != true { togglePopover() }
+    }
+    @objc private func menuOpenSettings() {
+        if popover?.isShown != true { togglePopover() }
+        store.openSettings()
     }
     @objc private func menuOpenClockSettings() { store.openSystemClockSettings() }
     @objc private func menuUnpinAll() { store.unpinAllMenuBarCities() }

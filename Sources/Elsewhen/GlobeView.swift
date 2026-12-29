@@ -1019,15 +1019,17 @@ struct GlobeView: View {
                         .buttonStyle(.plain)
                     }
 
-                    Button {
-                        store.inspect(worldCity: city)
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                    if store.showInterestingFacts {
+                        Button {
+                            store.inspect(worldCity: city)
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("City facts & solar details (I)")
                     }
-                    .buttonStyle(.plain)
-                    .help("City facts & solar details (I)")
                 }
 
                 Button {

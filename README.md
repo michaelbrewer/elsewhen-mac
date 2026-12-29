@@ -24,13 +24,13 @@ Requires **macOS 14 (Sonoma) or later** (Apple Silicon & Intel universal binary)
 </table>
 
 ## Features
-- **23.4° tilted menu bar globe + pinned clocks**: toggle between **Globe Only** and **Date, Time & Globe**, plus pin up to 2 extra city clocks directly in the menu bar (`📌` on hover; unpin from hover, `•••`, or right-click).
+- **23.4° tilted menu bar globe + pinned clocks**: toggle between **Globe Only** and **Date, Time & Globe** in **Settings** (`,`), plus pin up to 2 extra city clocks directly in the menu bar (`📌` on hover; unpin from hover, Settings, or right-click).
 - **Scrubbable 24h solar daylight strips**: live sunrise/sunset spans (including midnight sun & polar night), golden sun by day, hemisphere-accurate real moon phase by night (flipped in the Southern Hemisphere) with instant hover tooltips (`Waning Gibbous · 77%`), drag-to-reorder cards, and upcoming DST shift badges (`DST +1h in 3d`).
 - **True DST-aware timezone names & hover greetings**: reads macOS's native TZif zoneinfo (`PST`/`PDT`, `GMT`/`BST`, `SAST`, `JST`, `AEDT`, `NZDT`) and reveals time-of-day local-language greetings on hover.
 - **Spinnable, zoomable (`1×–8×`) 3D orthographic globe**: Natural Earth 1:50m coastlines and country borders, real night-hemisphere shadow with golden terminator, progressive 5-tier zoom LOD across **33,700+ bundled offline cities**, great-circle arcs, geodesic distance & estimated flight time, click-to-fly, Jump-to-City search (`J`), and `-12h…+12h` live scrubbing.
 - **Slide-up City Inspector Sheet (`ⓘ` / `I`)**: click `ⓘ` on any city card or the globe footer (or press `I`) to inspect curated interesting facts (with on-demand Wikipedia summary fallback), local greetings, today's daylight duration + sunrise/sunset, flight distance, population, and coordinates.
 - **Domino-tumble transition**: clicking the tilted hero globe scatters city cards out of the way as the globe drops in (`Shift`-click for 3× slow-motion; respects macOS **Reduce Motion**).
-- **Open-Meteo town search & live weather**: search any town worldwide and view live temperatures (`°F`/`°C`) and conditions with zero API keys.
+- **Open-Meteo town search & live + scrubbed weather**: search any town worldwide and view live temperatures (`°F`/`°C`) plus interpolated ±48h past/future hourly weather as you scrub time — toggleable on/off in **Settings** along with **City Facts & Inspector**, with zero API keys.
 
 ## Install
 
@@ -77,11 +77,12 @@ swift test
 | `+` / `−` / `1` | Zoom globe in / out / reset to `1×` |
 | `T` / `U` / `F` | Toggle 12h·24h / Relative·UTC / °F·°C |
 | `I` | Open / close City Inspector Sheet (facts & solar stats) |
-| `R` / `Esc` | Refresh weather / unwind inspector, search, scrub, or view |
+| `,` / `⌘,` | Open / close Settings (Weather & Facts toggles, Menu Bar, Units) |
+| `R` / `Esc` | Refresh weather / unwind settings, inspector, search, scrub, or view |
 
 ## Pairing with macOS's Built-in Clock
 macOS doesn't allow removing the built-in top-right clock, so if you enable **Bar: Clock + Globe**:
-1. Open the `•••` menu in Elsewhen → **Open macOS Clock Settings…**
+1. Open **Settings** (`,`) in Elsewhen → **Open macOS Clock Settings…**
 2. Set Clock style to **Analog** and turn off **Show date** and **Show the day of the week**.
 3. Hold `⌘` and drag Elsewhen next to the tiny analog clock icon.
 

@@ -36,8 +36,9 @@ struct CityRowView: View {
     private var tzAbbreviation: String {
         store.timeZoneAbbreviation(forZoneID: city.zoneID)
     }
-    private var weatherReading: WeatherReading? {
-        store.weatherFor(city)
+    private var weatherSnapshot: WeatherSnapshot? {
+        guard store.showWeather else { return nil }
+        return store.weatherFor(city)?.snapshot(at: date, isScrubbed: store.scrubMinutes != 0)
     }
 
     /// Opaque phase-tinted surface so knocked-aside rows cleanly overlap one another like physical cards.
@@ -83,7 +84,7 @@ struct CityRowView: View {
                                 .help("Pinned in menu bar")
                         }
 
-                        if let weather = weatherReading {
+                        if let weather = weatherSnapshot {
                             Spacer(minLength: 4)
                             HStack(spacing: 3) {
                                 Button {
@@ -91,10 +92,11 @@ struct CityRowView: View {
                                 } label: {
                                     Text(ClockMath.formatTemperature(celsius: weather.celsius, unit: store.tempUnit))
                                         .font(.system(size: 11, weight: .medium).monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                        .italic(weather.isForecast)
+                                        .foregroundStyle(weather.isForecast ? Color.accentColor.opacity(0.90) : Color.secondary)
                                 }
                                 .buttonStyle(.plain)
-                                .help("Click to toggle °F / °C")
+                                .help(weatherHelpText(for: weather))
 
                                 if let kind = weather.kind {
                                     Image(systemName: weatherSymbol(for: kind))
@@ -224,18 +226,20 @@ struct CityRowView: View {
         .overlay(alignment: .topTrailing) {
             if isHovered {
                 HStack(spacing: 4) {
-                    Button {
-                        store.inspect(tracked: city)
-                    } label: {
-                        Image(systemName: "info")
-                            .font(.system(size: 8.5, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 18, height: 18)
-                            .background(.regularMaterial, in: Circle())
-                            .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+                    if store.showInterestingFacts {
+                        Button {
+                            store.inspect(tracked: city)
+                        } label: {
+                            Image(systemName: "info")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 18, height: 18)
+                                .background(.regularMaterial, in: Circle())
+                                .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+                        }
+                        .buttonStyle(.plain)
+                        .help("City facts & solar details (I)")
                     }
-                    .buttonStyle(.plain)
-                    .help("City facts & solar details (I)")
 
                     Button {
                         store.togglePinnedInMenuBar(city)
@@ -275,6 +279,13 @@ struct CityRowView: View {
                 isHovered = hovering
             }
         }
+    }
+
+    private func weatherHelpText(for weather: WeatherSnapshot) -> String {
+        guard weather.isForecast else { return "Click to toggle °F / °C" }
+        let kindLabel = store.scrubMinutes > 0 ? "Forecast" : "Past weather"
+        let clock = ClockMath.formatClockString(at: date, timeZone: tz, hour24: store.hour24)
+        return "\(kindLabel) for \(dateLabel) \(clock) · Click to toggle °F / °C"
     }
 
     private func weatherSymbol(for kind: WeatherKind) -> String {

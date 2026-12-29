@@ -58,7 +58,13 @@ public enum OpenMeteoClient {
             let temperature_2m: Double?
             let weather_code: Int?
         }
+        struct Hourly: Decodable {
+            let time: [Int64]?
+            let temperature_2m: [Double?]?
+            let weather_code: [Int?]?
+        }
         let current: Current?
+        let hourly: Hourly?
     }
 
     public static func geocodeURL(query: String, count: Int = 10) -> URL? {
@@ -79,6 +85,10 @@ public enum OpenMeteoClient {
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         components?.queryItems = [
             URLQueryItem(name: "current", value: "temperature_2m,weather_code"),
+            URLQueryItem(name: "hourly", value: "temperature_2m,weather_code"),
+            URLQueryItem(name: "past_days", value: "2"),
+            URLQueryItem(name: "forecast_days", value: "4"),
+            URLQueryItem(name: "timeformat", value: "unixtime"),
             URLQueryItem(name: "temperature_unit", value: "celsius"),
             URLQueryItem(name: "latitude", value: lats),
             URLQueryItem(name: "longitude", value: lons)
@@ -138,12 +148,30 @@ public enum OpenMeteoClient {
         var out: [String: WeatherReading] = [:]
         for i in 0..<min(keys.count, items.count, coords.count) {
             guard let temp = items[i].current?.temperature_2m else { continue }
+            var hourlyPoints: [HourlyWeatherPoint] = []
+            if let h = items[i].hourly,
+               let times = h.time,
+               let temps = h.temperature_2m {
+                let codes = h.weather_code ?? []
+                let n = min(times.count, temps.count)
+                hourlyPoints.reserveCapacity(n)
+                for j in 0..<n {
+                    guard let hTemp = temps[j] else { continue }
+                    let code = j < codes.count ? codes[j] : nil
+                    hourlyPoints.append(HourlyWeatherPoint(
+                        unixTime: times[j],
+                        celsius: (hTemp * 10.0).rounded() / 10.0,
+                        weatherCode: code
+                    ))
+                }
+            }
             out[keys[i]] = WeatherReading(
                 celsius: (temp * 10.0).rounded() / 10.0,
                 weatherCode: items[i].current?.weather_code,
                 fetchedAt: now,
                 lat: coords[i].lat,
-                lon: coords[i].lon
+                lon: coords[i].lon,
+                hourly: hourlyPoints
             )
         }
         return out

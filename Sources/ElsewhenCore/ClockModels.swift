@@ -200,21 +200,56 @@ public enum WeatherKind: String, Equatable, Sendable {
     }
 }
 
+public struct HourlyWeatherPoint: Equatable, Sendable {
+    public let unixTime: Int64
+    public let celsius: Double
+    public let weatherCode: Int?
+
+    public init(unixTime: Int64, celsius: Double, weatherCode: Int?) {
+        self.unixTime = unixTime
+        self.celsius = celsius
+        self.weatherCode = weatherCode
+    }
+}
+
+public struct WeatherSnapshot: Equatable, Sendable {
+    public let celsius: Double
+    public let weatherCode: Int?
+    public let isForecast: Bool
+
+    public init(celsius: Double, weatherCode: Int?, isForecast: Bool) {
+        self.celsius = celsius
+        self.weatherCode = weatherCode
+        self.isForecast = isForecast
+    }
+
+    public var kind: WeatherKind? { WeatherKind.from(wmoCode: weatherCode) }
+}
+
 public struct WeatherReading: Equatable, Sendable {
     public let celsius: Double
     public let weatherCode: Int?
     public let fetchedAt: Date
     public let lat: Double
     public let lon: Double
+    public let hourly: [HourlyWeatherPoint]
 
     public static let ttl: TimeInterval = 20 * 60
 
-    public init(celsius: Double, weatherCode: Int?, fetchedAt: Date, lat: Double, lon: Double) {
+    public init(
+        celsius: Double,
+        weatherCode: Int?,
+        fetchedAt: Date,
+        lat: Double,
+        lon: Double,
+        hourly: [HourlyWeatherPoint] = []
+    ) {
         self.celsius = celsius
         self.weatherCode = weatherCode
         self.fetchedAt = fetchedAt
         self.lat = lat
         self.lon = lon
+        self.hourly = hourly
     }
 
     public var kind: WeatherKind? { WeatherKind.from(wmoCode: weatherCode) }
@@ -223,6 +258,45 @@ public struct WeatherReading: Equatable, Sendable {
         if now.timeIntervalSince(fetchedAt) >= Self.ttl { return true }
         if let coords, abs(coords.lat - lat) > 0.1 || abs(coords.lon - lon) > 0.1 { return true }
         return false
+    }
+
+    /// Returns the live current reading when not scrubbed, or an O(log n) interpolated hourly
+    /// forecast/past reading when scrubbed within the fetched hourly window (nil if out of range).
+    public func snapshot(at date: Date, isScrubbed: Bool) -> WeatherSnapshot? {
+        guard isScrubbed else {
+            return WeatherSnapshot(celsius: celsius, weatherCode: weatherCode, isForecast: false)
+        }
+        guard let first = hourly.first, let last = hourly.last else { return nil }
+        let target = date.timeIntervalSince1970
+        guard target >= Double(first.unixTime) - 1800.0 && target <= Double(last.unixTime) + 1800.0 else {
+            return nil
+        }
+
+        // Binary search for the first point with unixTime >= target
+        var lo = 0
+        var hi = hourly.count - 1
+        while lo < hi {
+            let mid = (lo + hi) >> 1
+            if Double(hourly[mid].unixTime) < target {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+
+        if lo == 0 {
+            return WeatherSnapshot(celsius: first.celsius, weatherCode: first.weatherCode, isForecast: true)
+        }
+        let p0 = hourly[lo - 1]
+        let p1 = hourly[lo]
+        let span = Double(p1.unixTime - p0.unixTime)
+        guard span > 0 else {
+            return WeatherSnapshot(celsius: p1.celsius, weatherCode: p1.weatherCode, isForecast: true)
+        }
+        let t = max(0.0, min(1.0, (target - Double(p0.unixTime)) / span))
+        let interp = ((p0.celsius + (p1.celsius - p0.celsius) * t) * 10.0).rounded() / 10.0
+        let code = t >= 0.5 ? p1.weatherCode : p0.weatherCode
+        return WeatherSnapshot(celsius: interp, weatherCode: code, isForecast: true)
     }
 }
 

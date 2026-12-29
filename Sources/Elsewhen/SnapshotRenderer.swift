@@ -11,8 +11,20 @@ enum SnapshotRenderer {
 
         // Isolated non-persisting store so snapshots never mutate live UserDefaults or hit the network.
         let store = ElsewhenStore(persist: false)
-        // Populate crisp sample weather so offline snapshots match live state
+        // Populate crisp sample weather (current + hourly series) so offline snapshots match live state
         let sampleNow = Date()
+        let baseHourEpoch = Int64(floor(sampleNow.timeIntervalSince1970 / 3600.0)) * 3600
+        func sampleHourly(base: Double, code: Int) -> [HourlyWeatherPoint] {
+            (-48...72).map { offset in
+                let temp = base + sin(Double(offset) * .pi / 12.0) * 4.5
+                let hourCode = (offset >= 3 && offset <= 7 && code == 0) ? 2 : code
+                return HourlyWeatherPoint(
+                    unixTime: baseHourEpoch + Int64(offset) * 3600,
+                    celsius: (temp * 10.0).rounded() / 10.0,
+                    weatherCode: hourCode
+                )
+            }
+        }
         for city in store.cities {
             if let lat = city.lat, let lon = city.lon, store.weather[city.factsKey] == nil {
                 let sample: (Double, Int) = switch city.zoneID {
@@ -28,7 +40,8 @@ enum SnapshotRenderer {
                     weatherCode: sample.1,
                     fetchedAt: sampleNow,
                     lat: lat,
-                    lon: lon
+                    lon: lon,
+                    hourly: sampleHourly(base: sample.0, code: sample.1)
                 )
             }
         }
@@ -51,7 +64,12 @@ enum SnapshotRenderer {
             preview.insert(TrackedCity(name: "Knysna", zoneID: "Africa/Johannesburg", lat: -34.04, lon: 23.05), at: 2)
             store.cities = preview
             store.weather[TrackedCity.canonicalKey(name: "Knysna", zoneID: "Africa/Johannesburg")] = WeatherReading(
-                celsius: 22.0, weatherCode: 0, fetchedAt: sampleNow, lat: -34.04, lon: 23.05
+                celsius: 22.0,
+                weatherCode: 0,
+                fetchedAt: sampleNow,
+                lat: -34.04,
+                lon: 23.05,
+                hourly: sampleHourly(base: 22.0, code: 0)
             )
         }
 
@@ -133,6 +151,20 @@ enum SnapshotRenderer {
             appearance: .darkAqua,
             to: dirURL.appendingPathComponent("app_globe_ultra_zoom_dark.png")
         )
+
+        // 11. In-Popover Settings View (Feature Toggles, Menu Bar Display, Clock & Units)
+        store.globeMode = false
+        store.scrubMinutes = 0
+        if store.cities.count > 1 {
+            store.cities[1].pinnedInMenuBar = true
+        }
+        store.showingSettings = true
+        render(
+            view: ElsewhenPopoverView(store: store),
+            appearance: .darkAqua,
+            to: dirURL.appendingPathComponent("app_settings_dark.png")
+        )
+        store.showingSettings = false
 
         print("SNAPSHOTS_OK \(outputDir)")
     }

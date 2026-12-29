@@ -14,6 +14,7 @@ public enum HotkeyAction: Equatable, Sendable {
     case toggleOffsetMode
     case toggleTempUnit
     case inspectCity
+    case toggleSettings
     case refreshWeather
     case removeFocusedCity
     case escape
@@ -40,7 +41,10 @@ public enum HotkeyRouter {
         control: Bool = false,
         globeMode: Bool
     ) -> HotkeyAction? {
-        // Never intercept system Cmd/Ctrl shortcuts (e.g. Cmd+Q, Cmd+C)
+        // Support standard macOS Cmd+, for Settings; never intercept other Cmd/Ctrl shortcuts (e.g. Cmd+Q, Cmd+C)
+        if command && !control && !option && characters == "," {
+            return .toggleSettings
+        }
         guard !command && !control else { return nil }
 
         switch keyCode {
@@ -79,6 +83,7 @@ public enum HotkeyRouter {
         case "u": return .toggleOffsetMode
         case "f": return .toggleTempUnit
         case "i": return .inspectCity
+        case ",": return .toggleSettings
         case "r": return .refreshWeather
         case "0": return .resetScrub
         case "+", "=": return globeMode ? .zoomGlobe(1.45) : .addCity

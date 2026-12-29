@@ -46,6 +46,66 @@ struct ElsewhenPopoverView: View {
     }
 
     var body: some View {
+        Group {
+            if store.showingSettings {
+                SettingsView(store: store)
+                    .transition(.opacity)
+            } else {
+                mainStage
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .frame(width: 374, height: 556)
+        .overlay {
+            if !store.showingSettings, let inspected = store.inspectedCity {
+                ZStack(alignment: .bottom) {
+                    Color.black.opacity(0.32)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.closeInspector()
+                        }
+
+                    CityInspectorSheetView(city: inspected, store: store)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 46)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .zIndex(10)
+            }
+        }
+        .onAppear {
+            zoomProgress = store.globeMode ? 1.0 : 0.0
+            let targetLon = store.heroTargetCity.lon ?? 0
+            heroSpin = targetLon - 180
+            withAnimation(.easeOut(duration: 0.95)) {
+                heroSpin = targetLon
+            }
+        }
+        .onDisappear {
+            stopZoomTimer()
+        }
+        .onChange(of: store.globeMode) { _, toGlobe in
+            startZoomTransition(toGlobe: toGlobe, slow: store.slowMotionTransition)
+            store.slowMotionTransition = false
+            draggingCityID = nil
+        }
+        .onChange(of: store.focusCityID) { _, _ in spinHeroToTarget() }
+        .onChange(of: store.homeCity) { _, _ in spinHeroToTarget() }
+        .onChange(of: store.isPopoverOpen) { _, open in
+            if !open {
+                draggingCityID = nil
+                stopZoomTimer()
+                zoomProgress = store.globeMode ? 1.0 : 0.0
+            }
+        }
+        .onChange(of: store.addingCity) { _, active in
+            if active && store.choosingHome { store.choosingHome = false }
+        }
+    }
+
+    private var mainStage: some View {
         VStack(spacing: 10) {
             heroHeader
                 .zIndex(3)
@@ -93,55 +153,6 @@ struct ElsewhenPopoverView: View {
                 .opacity(0.5)
 
             footerToolbar
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
-        .frame(width: 374, height: 556)
-        .overlay {
-            if let inspected = store.inspectedCity {
-                ZStack(alignment: .bottom) {
-                    Color.black.opacity(0.32)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.closeInspector()
-                        }
-
-                    CityInspectorSheetView(city: inspected, store: store)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 46)
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                .zIndex(10)
-            }
-        }
-        .onAppear {
-            zoomProgress = store.globeMode ? 1.0 : 0.0
-            let targetLon = store.heroTargetCity.lon ?? 0
-            heroSpin = targetLon - 180
-            withAnimation(.easeOut(duration: 0.95)) {
-                heroSpin = targetLon
-            }
-        }
-        .onDisappear {
-            stopZoomTimer()
-        }
-        .onChange(of: store.globeMode) { _, toGlobe in
-            startZoomTransition(toGlobe: toGlobe, slow: store.slowMotionTransition)
-            store.slowMotionTransition = false
-            draggingCityID = nil
-        }
-        .onChange(of: store.focusCityID) { _, _ in spinHeroToTarget() }
-        .onChange(of: store.homeCity) { _, _ in spinHeroToTarget() }
-        .onChange(of: store.isPopoverOpen) { _, open in
-            if !open {
-                draggingCityID = nil
-                stopZoomTimer()
-                zoomProgress = store.globeMode ? 1.0 : 0.0
-            }
-        }
-        .onChange(of: store.addingCity) { _, active in
-            if active && store.choosingHome { store.choosingHome = false }
         }
     }
 
@@ -391,107 +402,24 @@ struct ElsewhenPopoverView: View {
             .buttonStyle(.plain)
             .help(store.globeMode ? "Switch to city list (G / Space)" : "Switch to spinnable globe (G / Space)")
 
-            Button {
-                store.toggleMenuBarMode()
-            } label: {
-                let pinnedCount = store.pinnedCities.count
-                let barLabel: String = {
-                    if store.menuBarMode == .clockAndGlobe {
-                        return "Bar: Clock + Globe"
-                    }
-                    return pinnedCount > 0 ? "Bar: Globe +\(pinnedCount)" : "Bar: Globe Only"
-                }()
-                let barActive = store.menuBarMode == .clockAndGlobe || pinnedCount > 0
-                HStack(spacing: 4) {
-                    Image(systemName: store.menuBarMode == .clockAndGlobe ? "clock.fill" : "globe")
-                        .font(.system(size: 10.5))
-                    Text(barLabel)
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .foregroundStyle(barActive ? Color.accentColor : Color.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    (barActive ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.06)),
-                    in: Capsule()
-                )
-            }
-            .buttonStyle(.plain)
-            .help("Toggle whether the menu bar shows just the globe or date/time + globe")
-
             Spacer()
 
-            Menu {
-                Section("Menu Bar Display") {
-                    Button {
-                        store.menuBarMode = .globeOnly
-                    } label: {
-                        Label("Globe Icon Only", systemImage: store.menuBarMode == .globeOnly ? "checkmark" : "")
-                    }
-                    Button {
-                        store.menuBarMode = .clockAndGlobe
-                    } label: {
-                        Label("Date, Time & Globe", systemImage: store.menuBarMode == .clockAndGlobe ? "checkmark" : "")
-                    }
-                    if !store.pinnedCities.isEmpty {
-                        Button("Unpin Extra Menu Bar Clocks") {
-                            store.unpinAllMenuBarCities()
-                        }
-                    }
-                }
-
-                Section("Display") {
-                    Button(store.hour24 ? "Use 12-Hour Clock (T)" : "Use 24-Hour Clock (T)") {
-                        store.toggleHour24()
-                    }
-                    Button(store.tempUnit == .fahrenheit ? "Show Celsius (°C) (F)" : "Show Fahrenheit (°F) (F)") {
-                        store.toggleTempUnit()
-                    }
-                    Button(store.offsetMode == .home ? "Show UTC Offsets (U)" : "Show Relative Offsets (U)") {
-                        store.toggleOffsetMode()
-                    }
-                }
-
-                Menu("Keyboard Shortcuts") {
-                    Text("J — Jump to city on globe")
-                    Text("G / Space — Toggle Globe / List")
-                    Text("Shift-click globe — Slow-motion transition")
-                    Text("A / / — Add city or town")
-                    Text("W — Set home location")
-                    Text("← / → — Scrub ±1h (⇧ ±15m)")
-                    Text("0 — Reset scrubbed time")
-                    Text("↑ / ↓ — Select city (⌫ remove)")
-                    Text("+ / − / 1 — Zoom globe / reset")
-                    Text("T / U / F — 12h·24h / UTC / °F·°C")
-                    Text("I — Inspect city facts & solar details")
-                    Text("R — Refresh weather · Esc — Back")
-                }
-
-                Divider()
-
-                Button("Open macOS Clock Settings…") {
-                    store.openSystemClockSettings()
-                }
-                Button("Refresh Weather (R)") {
-                    store.refreshWeatherAndCoordinates(force: true)
-                }
-
-                Divider()
-
-                Button("Quit Elsewhen") {
-                    NSApp.terminate(nil)
-                }
+            Button {
+                store.openSettings()
             } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
+                HStack(spacing: 4) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 11))
+                    Text("Settings")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.primary.opacity(0.06), in: Capsule())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Preferences & macOS Clock Settings")
+            .buttonStyle(.plain)
+            .help("Settings & features (, or ⌘,)")
         }
     }
 }
