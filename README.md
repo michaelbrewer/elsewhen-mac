@@ -7,11 +7,19 @@ Requires **macOS 14 (Sonoma) or later** (Apple Silicon & Intel universal binary)
 <table>
   <tr>
     <th width="50%">City List &amp; Daylight Strips</th>
-    <th width="50%">Domino-Tumble Transition</th>
+    <th width="50%">±48h Scrubbed Hourly Weather</th>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/list.png" alt="City List &amp; Daylight Strips" width="340" /></td>
+    <td align="center"><img src="docs/screenshots/list-scrubbed.png" alt="Scrubbed Hourly Weather" width="340" /></td>
+  </tr>
+  <tr>
+    <th width="50%">Domino-Tumble Transition</th>
+    <th width="50%">Slide-Up City Inspector</th>
+  </tr>
+  <tr>
     <td align="center"><img src="docs/screenshots/transition.png" alt="Domino-Tumble Transition" width="340" /></td>
+    <td align="center"><img src="docs/screenshots/inspector.png" alt="Slide-Up City Inspector" width="340" /></td>
   </tr>
   <tr>
     <th width="50%">1× Global Overview</th>
@@ -81,7 +89,7 @@ swift test
 | `R` / `Esc` | Refresh weather / unwind settings, inspector, search, scrub, or view |
 
 ## Pairing with macOS's Built-in Clock
-macOS doesn't allow removing the built-in top-right clock, so if you enable **Bar: Clock + Globe**:
+macOS doesn't allow removing the built-in top-right clock, so if you enable **Clock + Globe** in **Settings**:
 1. Open **Settings** (`,`) in Elsewhen → **Open macOS Clock Settings…**
 2. Set Clock style to **Analog** and turn off **Show date** and **Show the day of the week**.
 3. Hold `⌘` and drag Elsewhen next to the tiny analog clock icon.
