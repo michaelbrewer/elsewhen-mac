@@ -42,7 +42,18 @@ jobs:
           name: Elsewhen ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           body: |
-            Universal macOS build (`arm64` + `x86_64`, requires macOS 14 Sonoma or later).
+            Universal macOS build (`arm64` + `x86_64`, requires **macOS 14 Sonoma** or later).
+
+            <table>
+              <tr>
+                <th width="50%">Current Location &amp; Home</th>
+                <th width="50%">Settings</th>
+              </tr>
+              <tr>
+                <td align="center"><img src="https://raw.githubusercontent.com/michaelbrewer/elsewhen-mac/${{ steps.meta.outputs.tag }}/docs/screenshots/list.png" alt="Current Location &amp; Home" width="320" /></td>
+                <td align="center"><img src="https://raw.githubusercontent.com/michaelbrewer/elsewhen-mac/${{ steps.meta.outputs.tag }}/docs/screenshots/settings.png" alt="Settings" width="320" /></td>
+              </tr>
+            </table>
 
             ### Install
             1. Download `Elsewhen-${{ steps.meta.outputs.version }}-universal.dmg` and drag **Elsewhen.app** into **Applications**.
@@ -50,6 +61,12 @@ jobs:
                ```bash
                xattr -dr com.apple.quarantine /Applications/Elsewhen.app
                ```
+
+            Or install/upgrade via Homebrew Cask:
+            ```bash
+            brew install --cask https://raw.githubusercontent.com/michaelbrewer/elsewhen-mac/main/Casks/elsewhen.rb
+            xattr -dr com.apple.quarantine /Applications/Elsewhen.app
+            ```
           files: |
             dist/Elsewhen-${{ steps.meta.outputs.version }}-universal.dmg
             dist/Elsewhen-${{ steps.meta.outputs.version }}-universal.dmg.sha256

@@ -12,7 +12,9 @@
 - Render Retina debug snapshots: `swift build && .build/debug/Elsewhen --snapshot /tmp/elsewhen-shots`
 
 ## Conventions
-- Keep zero third-party Swift dependencies and minimal optional permissions: optional macOS Location Services only (one-shot fix stopped immediately), matched offline against `WorldDataset` with zero third-party location APIs.
+- Keep zero third-party Swift dependencies and minimal optional permissions: optional macOS Location Services only (one-shot fix stopped immediately, coarsened to ~1 km), matched offline against `WorldDataset` with zero third-party location APIs.
+- Keep `CurrentLocationMonitor` at `kCLLocationAccuracyBest` plus an immediate `manager.location` check (stopped on first valid fix); lower accuracies trigger macOS `locationd` `#cblsPowerSaver` delays and `CLError.locationUnknown`. For local Location Services testing, sign with a stable local cert via `CODESIGN_IDENTITY="<cert>" ./scripts/build-app.sh` (ad-hoc builds rotate `cdhash` and reset permissions) without committing personal certs or emails.
 - Put pure logic in `ElsewhenCore` with unit tests before wiring it into SwiftUI views.
 - Keep `#if DEBUG` snapshot code and unit tests isolated so release builds never include test harnesses, mutate live `UserDefaults`, or trigger CoreLocation.
 - Verify any UI change visually via `--snapshot` and ensure `swift test` passes before finishing.
+- Releasing a version, writing release notes, or refreshing screenshots/social preview: read [docs/RELEASING.md](docs/RELEASING.md).
