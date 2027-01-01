@@ -25,12 +25,20 @@ cp -R "$ROOT_DIR/Elsewhen.app" "$STAGE_DIR/"
 ln -s /Applications "$STAGE_DIR/Applications"
 
 echo "Creating ${DMG_NAME}..."
-hdiutil create \
-  -volname "Elsewhen ${APP_VERSION}" \
-  -srcfolder "$STAGE_DIR" \
-  -ov \
-  -format UDZO \
-  "$DMG_PATH"
+if diskutil image create from --help >/dev/null 2>&1; then
+  diskutil image create from \
+    --volumeName "Elsewhen ${APP_VERSION}" \
+    --format UDZO \
+    "$STAGE_DIR" \
+    "$DMG_PATH"
+else
+  hdiutil create \
+    -volname "Elsewhen ${APP_VERSION}" \
+    -srcfolder "$STAGE_DIR" \
+    -ov \
+    -format UDZO \
+    "$DMG_PATH"
+fi
 
 (
   cd "$DIST_DIR"
