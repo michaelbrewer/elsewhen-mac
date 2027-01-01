@@ -910,7 +910,6 @@ final class ElsewhenStore: ObservableObject {
     func toggleHour24() { hour24.toggle() }
     func toggleOffsetMode() { offsetMode = offsetMode == .home ? .utc : .home }
     func toggleTempUnit() { tempUnit = tempUnit == .fahrenheit ? .celsius : .fahrenheit }
-    func toggleMenuBarMode() { menuBarMode = menuBarMode == .globeOnly ? .clockAndGlobe : .globeOnly }
     func resetScrub() {
         withAnimation(.easeOut(duration: 0.25)) {
             scrubMinutes = 0
