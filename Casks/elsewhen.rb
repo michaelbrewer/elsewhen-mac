@@ -1,6 +1,6 @@
 cask "elsewhen" do
-  version "1.2.1"
-  sha256 "2e9b829d18288cdcbf719a37875ab6f502d9491385229397e984c532b0884570"
+  version "1.2.2"
+  sha256 "d356a703d5d057e226a8e6fc99ab8d04e36ee0fbe695b556ae47b1cb251b5c42"
 
   url "https://github.com/michaelbrewer/elsewhen-mac/releases/download/v#{version}/Elsewhen-#{version}-universal.dmg"
   name "Elsewhen"
