@@ -12,7 +12,7 @@
 - Render Retina debug snapshots: `swift build && .build/debug/Elsewhen --snapshot /tmp/elsewhen-shots`
 
 ## Conventions
-- Keep zero third-party Swift dependencies and zero macOS privacy permission prompts.
+- Keep zero third-party Swift dependencies and minimal optional permissions: optional macOS Location Services only (one-shot fix stopped immediately), matched offline against `WorldDataset` with zero third-party location APIs.
 - Put pure logic in `ElsewhenCore` with unit tests before wiring it into SwiftUI views.
-- Keep `#if DEBUG` snapshot code isolated so release builds never include test harnesses or mutate live `UserDefaults`.
+- Keep `#if DEBUG` snapshot code and unit tests isolated so release builds never include test harnesses, mutate live `UserDefaults`, or trigger CoreLocation.
 - Verify any UI change visually via `--snapshot` and ensure `swift test` passes before finishing.

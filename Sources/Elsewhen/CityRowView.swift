@@ -2,9 +2,8 @@ import ElsewhenCore
 import SwiftUI
 
 struct CityRowView: View {
-    let city: TrackedCity
+    let item: DisplayCityItem
     @ObservedObject var store: ElsewhenStore
-    let canRemove: Bool
     let isFocused: Bool
     let onFocus: () -> Void
     let onRemove: () -> Void
@@ -12,6 +11,7 @@ struct CityRowView: View {
     @State private var isHovered = false
     @Environment(\.colorScheme) private var colorScheme
 
+    private var city: TrackedCity { item.city }
     private var tz: TimeZone { city.timeZone }
     private var date: Date { store.effectiveNow }
     private var phase: DayPhase { ClockMath.dayPhase(at: date, lat: city.lat, lon: city.lon, timeZone: tz) }
@@ -22,7 +22,7 @@ struct CityRowView: View {
         ClockMath.formatDateLabel(at: date, timeZone: tz)
     }
     private var dayDiff: String {
-        ClockMath.dayDiffLabel(at: date, zone: tz, homeZone: store.homeCity.timeZone)
+        ClockMath.dayDiffLabel(at: date, zone: tz, referenceZone: store.referenceCity.timeZone)
     }
     private var dstNotice: String? {
         ClockMath.upcomingDSTNotice(for: tz, at: date)
@@ -31,7 +31,10 @@ struct CityRowView: View {
         LocalGreetings.shared.greeting(forZoneID: city.zoneID, at: date)
     }
     private var offsetText: String {
-        store.offsetLabel(forZoneID: city.zoneID, isHome: city.factsKey == store.homeKey)
+        store.offsetLabel(
+            forZoneID: city.zoneID,
+            isCurrent: store.isReference(isCurrentLocation: item.isCurrentLocation, isHome: item.isHome)
+        )
     }
     private var tzAbbreviation: String {
         store.timeZoneAbbreviation(forZoneID: city.zoneID)
@@ -44,11 +47,12 @@ struct CityRowView: View {
     /// Opaque phase-tinted surface so knocked-aside rows cleanly overlap one another like physical cards.
     private var opaqueCardColor: Color {
         let weight: Double = {
-            let base: Double = switch phase {
+            let phaseBase: Double = switch phase {
             case .day: 0.105
             case .twilight: 0.072
             case .night: 0.038
             }
+            let base = item.isCurrentLocation ? max(phaseBase, 0.115) : phaseBase
             if isFocused { return 0.155 }
             return isHovered ? base + 0.045 : base
         }()
@@ -65,19 +69,48 @@ struct CityRowView: View {
         }
     }
 
+    private var borderColor: Color {
+        if isFocused { return Color.accentColor.opacity(0.65) }
+        if item.isCurrentLocation { return Color.accentColor.opacity(isHovered ? 0.65 : 0.48) }
+        if item.isHome { return Color.primary.opacity(isHovered ? 0.18 : 0.12) }
+        return Color.primary.opacity(isHovered ? 0.12 : 0.06)
+    }
+
+    private var borderWidth: CGFloat {
+        if isFocused { return 1.2 }
+        if item.isCurrentLocation { return 1.1 }
+        if item.isHome { return 0.7 }
+        return 0.6
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             HStack(alignment: .center, spacing: 8) {
                 // Left column: city name + date/day diff
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
+                        if item.isCurrentLocation || item.isHome {
+                            HStack(spacing: 3.5) {
+                                if item.isCurrentLocation {
+                                    Image(systemName: "location.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                                if item.isHome {
+                                    Image(systemName: "house.fill")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(item.isCurrentLocation ? Color.secondary : Color.accentColor.opacity(0.9))
+                                }
+                            }
+                        }
+
                         Text(city.name)
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
 
-                        if city.pinnedInMenuBar {
+                        if item.canPin && city.pinnedInMenuBar {
                             Image(systemName: "pin.fill")
                                 .font(.system(size: 8.5))
                                 .foregroundStyle(Color.accentColor.opacity(0.85))
@@ -109,6 +142,16 @@ struct CityRowView: View {
 
                     ZStack(alignment: .leading) {
                         HStack(spacing: 4) {
+                            if let role = item.roleLabel {
+                                Text(role)
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(item.isCurrentLocation ? Color.accentColor.opacity(0.95) : Color.primary.opacity(0.78))
+                                    .lineLimit(1)
+                                Text("·")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.tertiary)
+                            }
+
                             Text(dateLabel)
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
@@ -218,10 +261,7 @@ struct CityRowView: View {
         .shadow(color: .black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 5, y: 2)
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .stroke(
-                    isFocused ? Color.accentColor.opacity(0.45) : Color.primary.opacity(isHovered ? 0.12 : 0.06),
-                    lineWidth: isFocused ? 1.0 : 0.6
-                )
+                .stroke(borderColor, lineWidth: borderWidth)
         )
         .overlay(alignment: .topTrailing) {
             if isHovered {
@@ -241,20 +281,22 @@ struct CityRowView: View {
                         .help("City facts & solar details (I)")
                     }
 
-                    Button {
-                        store.togglePinnedInMenuBar(city)
-                    } label: {
-                        Image(systemName: city.pinnedInMenuBar ? "pin.fill" : "pin")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(city.pinnedInMenuBar ? Color.accentColor : Color.secondary)
-                            .frame(width: 18, height: 18)
-                            .background(.regularMaterial, in: Circle())
-                            .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+                    if item.canPin {
+                        Button {
+                            store.togglePinnedInMenuBar(city)
+                        } label: {
+                            Image(systemName: city.pinnedInMenuBar ? "pin.fill" : "pin")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .foregroundStyle(city.pinnedInMenuBar ? Color.accentColor : Color.secondary)
+                                .frame(width: 18, height: 18)
+                                .background(.regularMaterial, in: Circle())
+                                .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.6))
+                        }
+                        .buttonStyle(.plain)
+                        .help(city.pinnedInMenuBar ? "Unpin from menu bar" : "Pin mini clock in menu bar (max 2)")
                     }
-                    .buttonStyle(.plain)
-                    .help(city.pinnedInMenuBar ? "Unpin from menu bar" : "Pin mini clock in menu bar (max 2)")
 
-                    if canRemove {
+                    if item.canRemove {
                         Button(action: onRemove) {
                             Image(systemName: "xmark")
                                 .font(.system(size: 8.5, weight: .bold))

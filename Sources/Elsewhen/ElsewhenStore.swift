@@ -4,11 +4,22 @@ import ElsewhenCore
 import Foundation
 import SwiftUI
 
+enum ActiveSearchMode: Equatable {
+    case addCity
+    case chooseHome
+    case chooseCurrentLocation
+    case jumpOnGlobe
+}
+
 @MainActor
 final class ElsewhenStore: ObservableObject {
     private enum Keys {
         static let cities = "elsewhen.cities.v1"
         static let home = "elsewhen.home.v1"
+        static let currentLocation = "elsewhen.currentLocation.v1"
+        static let currentLocationSource = "elsewhen.currentLocationSource.v1"
+        static let autoDetectLocation = "elsewhen.autoDetectLocation.v1"
+        static let locationPrecision = "elsewhen.locationPrecision.v1"
         static let menuBarMode = "elsewhen.menuBarMode.v1"
         static let hour24 = "elsewhen.hour24.v1"
         static let offsetMode = "elsewhen.offsetMode.v1"
@@ -33,6 +44,52 @@ final class ElsewhenStore: ObservableObject {
             if persist { saveHome() }
         }
     }
+    @Published var currentLocation: TrackedCity {
+        didSet {
+            rebuildPriorityGlobeCities()
+            if persist { saveCurrentLocation() }
+        }
+    }
+    @Published var currentLocationSource: LocationSource {
+        didSet {
+            if persist {
+                UserDefaults.standard.set(currentLocationSource.rawValue, forKey: Keys.currentLocationSource)
+            }
+        }
+    }
+    @Published var currentLocationEnabled: Bool {
+        didSet {
+            if persist { UserDefaults.standard.set(currentLocationEnabled, forKey: Keys.autoDetectLocation) }
+            guard currentLocationEnabled != oldValue else { return }
+            rebuildPriorityGlobeCities()
+            if currentLocationEnabled {
+                if currentLocationSource != .manual {
+                    resumeAutoDetectLocation()
+                } else {
+                    refreshWeatherAndCoordinates()
+                }
+            } else {
+                wakeLocationTask?.cancel()
+                wakeLocationTask = nil
+                locationMonitor?.cancelLocationRequest()
+                if focusCityID == currentLocation.id {
+                    focusCityID = nil
+                }
+            }
+        }
+    }
+    @Published var locationPrecision: LocationPrecision {
+        didSet {
+            if persist { UserDefaults.standard.set(locationPrecision.rawValue, forKey: Keys.locationPrecision) }
+            guard locationPrecision != oldValue,
+                  currentLocationEnabled,
+                  currentLocationSource == .coreLocation,
+                  let lat = currentLocation.lat,
+                  let lon = currentLocation.lon else { return }
+            applyDetectedCoordinates(GeoPoint(lat: lat, lon: lon))
+        }
+    }
+    @Published var locationAuthState: LocationAuthState
     @Published var menuBarMode: MenuBarMode {
         didSet { if persist { UserDefaults.standard.set(menuBarMode.rawValue, forKey: Keys.menuBarMode) } }
     }
@@ -89,9 +146,7 @@ final class ElsewhenStore: ObservableObject {
     private var factTask: Task<Void, Never>?
 
     // Shared UI search & globe command state (driven by clicks and hotkeys)
-    @Published var addingCity: Bool = false
-    @Published var choosingHome: Bool = false
-    @Published var jumpSearchActive: Bool = false
+    @Published var activeSearch: ActiveSearchMode? = nil
     @Published var globeZoomCommand: (factor: Double, reset: Bool, id: Int)? = nil
     private var zoomCommandCounter: Int = 0
 
@@ -106,6 +161,10 @@ final class ElsewhenStore: ObservableObject {
     private var systemObservers: [NSObjectProtocol] = []
     private var weatherTask: Task<Void, Never>?
     private var geocodeBackfillInFlight = Set<String>()
+    private var locationMonitor: CurrentLocationMonitor?
+    private var lastLocationUpdatedAt: Date? = nil
+    private var lastLocationRequestAt: Date? = nil
+    private var wakeLocationTask: Task<Void, Never>? = nil
 
     init(persist: Bool = true) {
         self.persist = persist
@@ -114,8 +173,7 @@ final class ElsewhenStore: ObservableObject {
 
         if persist,
            let data = defaults.data(forKey: Keys.cities),
-           let decoded = try? JSONDecoder().decode([TrackedCity].self, from: data),
-           !decoded.isEmpty {
+           let decoded = try? JSONDecoder().decode([TrackedCity].self, from: data) {
             self.cities = decoded
         } else {
             self.cities = dataset.seedCities()
@@ -128,6 +186,38 @@ final class ElsewhenStore: ObservableObject {
         } else {
             self.homeCity = dataset.defaultHomeCity()
         }
+
+        if persist,
+           let data = defaults.data(forKey: Keys.currentLocation),
+           let decoded = try? JSONDecoder().decode(TrackedCity.self, from: data) {
+            self.currentLocation = decoded
+        } else {
+            self.currentLocation = dataset.defaultHomeCity()
+        }
+
+        if persist,
+           let raw = defaults.string(forKey: Keys.currentLocationSource),
+           let source = LocationSource(rawValue: raw) {
+            self.currentLocationSource = source
+        } else {
+            self.currentLocationSource = .timezoneFallback
+        }
+
+        if persist, defaults.object(forKey: Keys.autoDetectLocation) != nil {
+            self.currentLocationEnabled = defaults.bool(forKey: Keys.autoDetectLocation)
+        } else {
+            self.currentLocationEnabled = true
+        }
+
+        if persist,
+           let raw = defaults.string(forKey: Keys.locationPrecision),
+           let precision = LocationPrecision(rawValue: raw) {
+            self.locationPrecision = precision
+        } else {
+            self.locationPrecision = .neighborhood
+        }
+
+        self.locationAuthState = .unavailable
 
         if persist,
            let raw = defaults.string(forKey: Keys.menuBarMode),
@@ -178,29 +268,101 @@ final class ElsewhenStore: ObservableObject {
             self.remoteFactsCache = decoded.filter { !$0.value.isExpired(now: now) }
         }
 
+        if persist, CityListRules.migrateHomePin(homeCity: &homeCity, cities: &cities) {
+            saveHome()
+            saveCities()
+        }
+        if persist, currentLocation.pinnedInMenuBar {
+            currentLocation.pinnedInMenuBar = false
+            saveCurrentLocation()
+        }
+
         rebuildPriorityGlobeCities()
 
         if persist {
+            let monitor = CurrentLocationMonitor()
+            self.locationMonitor = monitor
+            self.locationAuthState = monitor.authState
+            if currentLocationEnabled && currentLocationSource == .coreLocation && monitor.authState != .authorized {
+                currentLocationSource = .timezoneFallback
+            }
+            if currentLocationEnabled && currentLocationSource == .timezoneFallback
+                && currentLocation.zoneID != TimeZone.autoupdatingCurrent.identifier {
+                applyTimezoneFallbackLocation(refreshWeather: false)
+            }
+            monitor.onAuthChange = { [weak self] state in
+                self?.handleLocationAuthChange(state)
+            }
+            monitor.onLocationFix = { [weak self] coord in
+                self?.applyDetectedCoordinates(coord)
+            }
+            monitor.onLocationFailure = { [weak self] in
+                self?.lastLocationRequestAt = nil
+            }
+            monitor.onNetworkChange = { [weak self] in
+                self?.refreshCurrentLocation(force: false, ignoreFreshness: true, promptIfNeeded: false)
+            }
+            monitor.startMonitoringNetwork()
+
             scheduleNextMinuteTick()
             observeSystemClockEvents()
             refreshWeatherAndCoordinates()
+
+            if currentLocationEnabled && currentLocationSource != .manual && monitor.authState == .authorized {
+                refreshCurrentLocation(force: true, promptIfNeeded: false)
+            }
         }
     }
 
     deinit {
         minuteTimer?.invalidate()
+        wakeLocationTask?.cancel()
+        if let monitor = locationMonitor {
+            Task { @MainActor in monitor.stop() }
+        }
         for obs in systemObservers {
             NotificationCenter.default.removeObserver(obs)
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
         }
     }
 
+    func stopLocationMonitoring() {
+        wakeLocationTask?.cancel()
+        wakeLocationTask = nil
+        locationMonitor?.stop()
+    }
+
     var effectiveNow: Date {
         scrubMinutes == 0 ? now : now.addingTimeInterval(scrubMinutes * 60.0)
     }
 
-    var homeOffsetMinutes: Int {
-        ClockMath.offsetMinutes(at: effectiveNow, timeZone: homeCity.timeZone)
+    var isAtHome: Bool {
+        currentLocationEnabled && CityListRules.isSamePlace(currentLocation, homeCity)
+    }
+
+    var referenceCity: TrackedCity {
+        guard currentLocationEnabled else { return homeCity }
+        return isAtHome ? homeCity : currentLocation
+    }
+
+    var displayItems: [DisplayCityItem] {
+        CityListRules.displayItems(
+            currentLocation: currentLocationEnabled ? currentLocation : nil,
+            homeCity: homeCity,
+            trackedCities: cities
+        )
+    }
+
+    var currentLocationKey: String? {
+        currentLocationEnabled ? referenceCity.factsKey : nil
+    }
+
+    var homeKey: String {
+        homeCity.factsKey
+    }
+
+    var referenceOffsetMinutes: Int {
+        ClockMath.offsetMinutes(at: effectiveNow, timeZone: referenceCity.timeZone)
     }
 
     var moonPhaseInfo: MoonPhaseInfo {
@@ -208,35 +370,52 @@ final class ElsewhenStore: ObservableObject {
     }
 
     var pinnedCities: [TrackedCity] {
-        Array(cities.filter(\.pinnedInMenuBar).prefix(2))
+        Array(displayItems.filter { $0.canPin && $0.city.pinnedInMenuBar }.map(\.city).prefix(2))
     }
 
     var focusCity: TrackedCity? {
         guard let id = focusCityID else { return nil }
-        return cities.first { $0.id == id }
+        return displayItems.first { $0.city.id == id }?.city
     }
 
     var heroTargetCity: TrackedCity {
-        focusCity ?? homeCity
+        focusCity ?? referenceCity
     }
 
     var heroCaption: String {
-        let timeStr = ClockMath.formatClockString(at: effectiveNow, timeZone: homeCity.timeZone, hour24: hour24)
-        let base = "It's \(timeStr) here in \(homeCity.name)"
+        let timeStr = ClockMath.formatClockString(at: effectiveNow, timeZone: referenceCity.timeZone, hour24: hour24)
+        let base = "It's \(timeStr) here in \(referenceCity.name)"
         let delta = ClockMath.formatScrubDelta(scrubMinutes)
         return delta.isEmpty ? base : "\(base)  \(delta)"
     }
 
-    var homeKey: String {
-        homeCity.factsKey
-    }
-
     var trackedKeySet: Set<String> {
-        Set(cities.map(\.factsKey))
+        Set(displayItems.map(\.city.factsKey))
     }
 
     var isSearchActive: Bool {
-        addingCity || choosingHome || jumpSearchActive
+        activeSearch != nil
+    }
+
+    func searchBinding(for mode: ActiveSearchMode) -> Binding<Bool> {
+        Binding(
+            get: { self.activeSearch == mode },
+            set: { isActive in
+                if isActive {
+                    self.activeSearch = mode
+                } else if self.activeSearch == mode {
+                    self.activeSearch = nil
+                }
+            }
+        )
+    }
+
+    var locationStatusSubtitle: String {
+        currentLocationSource.statusSubtitle(
+            cityName: referenceCity.name,
+            enabled: currentLocationEnabled,
+            authState: locationAuthState
+        )
     }
 
     func timeZoneAbbreviation(forZoneID zoneID: String) -> String {
@@ -246,22 +425,26 @@ final class ElsewhenStore: ObservableObject {
         return abbr
     }
 
-    func offsetLabel(forZoneID zoneID: String, isHome: Bool) -> String {
+    func isReference(isCurrentLocation: Bool, isHome: Bool) -> Bool {
+        isCurrentLocation || (!currentLocationEnabled && isHome)
+    }
+
+    func offsetLabel(forZoneID zoneID: String, isCurrent: Bool) -> String {
         let tz = TimeZone(identifier: zoneID) ?? .autoupdatingCurrent
         let off = ClockMath.offsetMinutes(at: effectiveNow, timeZone: tz)
         switch offsetMode {
         case .home:
             return ClockMath.relativeOffsetLabel(
                 offsetMinutes: off,
-                homeOffsetMinutes: homeOffsetMinutes,
-                isHome: isHome
+                referenceOffsetMinutes: referenceOffsetMinutes,
+                isCurrent: isCurrent
             )
         case .utc:
             return ClockMath.utcOffsetLabel(offsetMinutes: off)
         }
     }
 
-    /// Rebuilds only the tiny priority city list (home + tracked + session jumps) on mutation,
+    /// Rebuilds only the tiny priority city list (current + home + tracked + session jumps) on mutation,
     /// keeping 60fps globe drawing O(1) with respect to the 33,840-city dataset.
     private func rebuildPriorityGlobeCities() {
         var result: [WorldCity] = []
@@ -272,19 +455,7 @@ final class ElsewhenStore: ObservableObject {
             result.append(c)
         }
 
-        if let lat = homeCity.lat, let lon = homeCity.lon {
-            let exact = dataset.exactCity(named: homeCity.name, zoneID: homeCity.zoneID)
-            append(WorldCity(
-                name: homeCity.name,
-                zoneID: homeCity.zoneID,
-                lat: lat,
-                lon: lon,
-                rank: 0,
-                country: exact?.country ?? homeCity.region ?? "",
-                population: homeCity.population ?? exact?.population ?? 0
-            ))
-        }
-        for c in cities {
+        func appendTracked(_ c: TrackedCity) {
             let exact = dataset.exactCity(named: c.name, zoneID: c.zoneID)
             if let lat = c.lat, let lon = c.lon {
                 append(WorldCity(
@@ -308,11 +479,159 @@ final class ElsewhenStore: ObservableObject {
                 ))
             }
         }
+
+        if currentLocationEnabled {
+            appendTracked(referenceCity)
+        }
+        appendTracked(homeCity)
+        for c in cities {
+            appendTracked(c)
+        }
         for c in sessionCities {
             append(c)
         }
         priorityGlobeCities = result
         priorityCityKeySet = seen
+    }
+
+    // MARK: - Current Location Detection
+
+    func refreshCurrentLocation(
+        force: Bool = false,
+        ignoreFreshness: Bool = false,
+        promptIfNeeded: Bool = false
+    ) {
+        guard persist, currentLocationEnabled, currentLocationSource != .manual else { return }
+        guard let monitor = locationMonitor else { return }
+        if monitor.authState == .notDetermined && !promptIfNeeded { return }
+
+        let now = Date()
+        if !force {
+            let cooldown: TimeInterval = ignoreFreshness ? 10 : 60
+            if let lastReq = lastLocationRequestAt, now.timeIntervalSince(lastReq) < cooldown {
+                return
+            }
+            if !ignoreFreshness,
+               currentLocationSource == .coreLocation,
+               let updated = lastLocationUpdatedAt,
+               now.timeIntervalSince(updated) < 30 * 60 {
+                return
+            }
+        }
+        lastLocationRequestAt = now
+        monitor.requestLocation(promptIfNeeded: promptIfNeeded)
+    }
+
+    func setManualCurrentLocation(
+        name: String,
+        zoneID: String,
+        lat: Double?,
+        lon: Double?,
+        region: String? = nil,
+        population: Int? = nil
+    ) {
+        wakeLocationTask?.cancel()
+        wakeLocationTask = nil
+        currentLocation = CityListRules.resolvedCity(
+            name: name,
+            zoneID: zoneID,
+            lat: lat,
+            lon: lon,
+            region: region,
+            population: population,
+            pinnedInMenuBar: false,
+            dataset: dataset
+        )
+        currentLocationSource = .manual
+        currentLocationEnabled = true
+        focusCityID = nil
+        refreshWeatherAndCoordinates()
+    }
+
+    func resetCurrentLocationToAutomatic() {
+        currentLocationSource = .timezoneFallback
+        lastLocationUpdatedAt = nil
+        if !currentLocationEnabled {
+            currentLocationEnabled = true
+        } else {
+            resumeAutoDetectLocation()
+        }
+    }
+
+    func openSystemLocationSettings() {
+        CurrentLocationMonitor.openSystemLocationSettings()
+    }
+
+    func openManualLocationPicker() {
+        openSearchPicker(.chooseCurrentLocation)
+    }
+
+    func openHomePicker() {
+        openSearchPicker(.chooseHome)
+    }
+
+    private func openSearchPicker(_ mode: ActiveSearchMode) {
+        showingSettings = false
+        closeInspector()
+        clearPlaceSearch()
+        globeMode = false
+        withAnimation(.easeOut(duration: 0.14)) {
+            activeSearch = mode
+        }
+    }
+
+    private func resumeAutoDetectLocation() {
+        // Preserve a cached .coreLocation fix across offline OFF -> ON toggles so Place Name
+        // switching keeps working; only manual resets clear source back to .timezoneFallback.
+        if locationAuthState == .authorized || locationAuthState == .notDetermined {
+            refreshCurrentLocation(force: true, promptIfNeeded: true)
+        } else {
+            currentLocationSource = .timezoneFallback
+            applyTimezoneFallbackLocation(refreshWeather: false)
+        }
+        refreshWeatherAndCoordinates()
+    }
+
+    private func handleLocationAuthChange(_ state: LocationAuthState) {
+        locationAuthState = state
+        guard currentLocationEnabled, currentLocationSource != .manual else { return }
+        switch state {
+        case .authorized:
+            refreshCurrentLocation(force: true, promptIfNeeded: false)
+        case .denied, .restricted, .unavailable:
+            currentLocationSource = .timezoneFallback
+            applyTimezoneFallbackLocation()
+        case .notDetermined:
+            break
+        }
+    }
+
+    private func applyDetectedCoordinates(_ coord: GeoPoint) {
+        guard currentLocationEnabled, currentLocationSource != .manual else { return }
+        var resolved = dataset.resolvedCurrentCity(lat: coord.lat, lon: coord.lon, precision: locationPrecision)
+        resolved.id = currentLocation.id
+        lastLocationUpdatedAt = Date()
+        currentLocationSource = .coreLocation
+        let samePosition = resolved.factsKey == currentLocation.factsKey
+            && resolved.region == currentLocation.region
+            && resolved.population == currentLocation.population
+            && resolved.lat == currentLocation.lat
+            && resolved.lon == currentLocation.lon
+        if !samePosition {
+            currentLocation = resolved
+            refreshWeatherAndCoordinates()
+        }
+    }
+
+    private func applyTimezoneFallbackLocation(refreshWeather: Bool = true) {
+        var fallback = dataset.defaultHomeCity()
+        fallback.id = currentLocation.id
+        if fallback != currentLocation {
+            currentLocation = fallback
+            if refreshWeather {
+                refreshWeatherAndCoordinates()
+            }
+        }
     }
 
     // MARK: - City Inspector & Facts
@@ -344,9 +663,7 @@ final class ElsewhenStore: ObservableObject {
 
     func openInspector(for target: InspectedCity) {
         guard showInterestingFacts else { return }
-        addingCity = false
-        choosingHome = false
-        jumpSearchActive = false
+        activeSearch = nil
         clearPlaceSearch()
         factTask?.cancel()
         inspectedFactIndex = 0
@@ -427,9 +744,7 @@ final class ElsewhenStore: ObservableObject {
     // MARK: - Popover lifecycle & minute-aligned timer
 
     func openSettings() {
-        addingCity = false
-        choosingHome = false
-        jumpSearchActive = false
+        activeSearch = nil
         closeInspector()
         clearPlaceSearch()
         withAnimation(.easeOut(duration: 0.16)) {
@@ -449,10 +764,12 @@ final class ElsewhenStore: ObservableObject {
         if open {
             scheduleNextMinuteTick()
             refreshWeatherAndCoordinates()
+            refreshCurrentLocation(
+                force: false,
+                promptIfNeeded: currentLocationEnabled && currentLocationSource != .manual
+            )
         } else {
-            addingCity = false
-            choosingHome = false
-            jumpSearchActive = false
+            activeSearch = nil
             showingSettings = false
             closeInspector()
             clearPlaceSearch()
@@ -479,33 +796,50 @@ final class ElsewhenStore: ObservableObject {
     }
 
     private func observeSystemClockEvents() {
-        let onClockShift: @Sendable (Notification) -> Void = { [weak self] _ in
+        let nc = NotificationCenter.default
+        systemObservers.append(nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.now = Date()
+                self.scheduleNextMinuteTick()
+                guard self.currentLocationEnabled else { return }
+                if self.currentLocationSource == .timezoneFallback {
+                    self.applyTimezoneFallbackLocation()
+                }
+                if self.currentLocationSource != .manual {
+                    self.refreshCurrentLocation(force: true, promptIfNeeded: false)
+                }
+            }
+        })
+        systemObservers.append(nc.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.now = Date()
                 self.scheduleNextMinuteTick()
             }
-        }
-        let nc = NotificationCenter.default
-        systemObservers.append(nc.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main, using: onClockShift))
-        systemObservers.append(nc.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main, using: onClockShift))
+        })
         systemObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
-            queue: .main,
-            using: onClockShift
-        ))
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.now = Date()
+                self.scheduleNextMinuteTick()
+                guard self.currentLocationEnabled, self.currentLocationSource != .manual else { return }
+                self.wakeLocationTask?.cancel()
+                self.wakeLocationTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(2.5))
+                    guard !Task.isCancelled, let self else { return }
+                    self.wakeLocationTask = nil
+                    self.refreshCurrentLocation(force: true, promptIfNeeded: false)
+                }
+            }
+        })
     }
 
     // MARK: - City mutations
-
-    private func resolveBundledCoords(name: String, zoneID: String, lat: Double?, lon: Double?) -> (Double?, Double?) {
-        if let lat, let lon { return (lat, lon) }
-        if let match = dataset.city(named: name, zoneID: zoneID) {
-            return (match.lat, match.lon)
-        }
-        return (lat, lon)
-    }
 
     func addCity(name: String, zoneID: String, lat: Double?, lon: Double?, region: String? = nil, population: Int? = nil) {
         guard let city = CityListRules.addCity(
@@ -516,6 +850,7 @@ final class ElsewhenStore: ObservableObject {
             lon: lon,
             region: region,
             population: population,
+            existingCities: [referenceCity, homeCity],
             dataset: dataset
         ) else {
             return
@@ -536,10 +871,16 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func setHome(name: String, zoneID: String, lat: Double?, lon: Double?, region: String? = nil, population: Int? = nil) {
-        let (rLat, rLon) = resolveBundledCoords(name: name, zoneID: zoneID, lat: lat, lon: lon)
-        let exact = dataset.exactCity(named: name, zoneID: zoneID)
-        let resolvedPop = (population ?? 0) > 0 ? population : (exact.flatMap { $0.population > 0 ? $0.population : nil })
-        homeCity = TrackedCity(name: name, zoneID: zoneID, lat: rLat, lon: rLon, region: region, population: resolvedPop)
+        homeCity = CityListRules.resolvedCity(
+            name: name,
+            zoneID: zoneID,
+            lat: lat,
+            lon: lon,
+            region: region,
+            population: population,
+            pinnedInMenuBar: homeCity.pinnedInMenuBar,
+            dataset: dataset
+        )
         focusCityID = nil
         refreshWeatherAndCoordinates()
     }
@@ -551,10 +892,16 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func togglePinnedInMenuBar(_ city: TrackedCity) {
-        CityListRules.togglePinned(in: &cities, id: city.id, maxPinned: 2)
+        CityListRules.togglePinned(
+            targetID: city.id,
+            homeCity: &homeCity,
+            cities: &cities,
+            maxPinned: 2
+        )
     }
 
     func unpinAllMenuBarCities() {
+        if homeCity.pinnedInMenuBar { homeCity.pinnedInMenuBar = false }
         for idx in cities.indices where cities[idx].pinnedInMenuBar {
             cities[idx].pinnedInMenuBar = false
         }
@@ -571,9 +918,7 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func toggleGlobeMode(slow: Bool = false) {
-        addingCity = false
-        choosingHome = false
-        jumpSearchActive = false
+        activeSearch = nil
         closeInspector()
         clearPlaceSearch()
         slowMotionTransition = slow
@@ -581,22 +926,28 @@ final class ElsewhenStore: ObservableObject {
     }
 
     func moveFocus(by delta: Int) {
-        guard !cities.isEmpty else { return }
-        if let currentID = focusCityID, let idx = cities.firstIndex(where: { $0.id == currentID }) {
-            let next = max(0, min(cities.count - 1, idx + delta))
-            focusCityID = cities[next].id
+        let ids = displayItems.map(\.city.id)
+        guard !ids.isEmpty else { return }
+        if let currentID = focusCityID, let idx = ids.firstIndex(of: currentID) {
+            let next = max(0, min(ids.count - 1, idx + delta))
+            focusCityID = ids[next]
         } else {
-            focusCityID = delta > 0 ? cities.first?.id : cities.last?.id
+            focusCityID = delta > 0 ? ids.first : ids.last
         }
     }
 
     func removeFocusedCity() {
-        guard let city = focusCity, cities.count > 1 else { return }
-        let idx = cities.firstIndex(where: { $0.id == city.id }) ?? 0
+        let items = displayItems
+        guard let currentID = focusCityID,
+              let idx = items.firstIndex(where: { $0.city.id == currentID }),
+              items[idx].canRemove else {
+            return
+        }
         withAnimation(.easeOut(duration: 0.16)) {
-            cities.removeAll { $0.id == city.id }
-            if !cities.isEmpty {
-                focusCityID = cities[min(idx, cities.count - 1)].id
+            _ = CityListRules.removeCity(from: &cities, id: currentID)
+            let remaining = displayItems
+            if !remaining.isEmpty {
+                focusCityID = remaining[min(idx, remaining.count - 1)].city.id
             } else {
                 focusCityID = nil
             }
@@ -629,30 +980,24 @@ final class ElsewhenStore: ObservableObject {
         switch action {
         case .jumpToCity:
             closeInspector()
-            addingCity = false
-            choosingHome = false
             clearPlaceSearch()
             if !globeMode {
                 withAnimation(.easeOut(duration: 0.35)) {
                     globeMode = true
                 }
             }
-            jumpSearchActive = true
+            activeSearch = .jumpOnGlobe
         case .addCity:
             closeInspector()
-            choosingHome = false
-            jumpSearchActive = false
             clearPlaceSearch()
             if globeMode {
                 withAnimation(.easeOut(duration: 0.35)) { globeMode = false }
             }
-            withAnimation(.easeOut(duration: 0.14)) { addingCity = true }
+            withAnimation(.easeOut(duration: 0.14)) { activeSearch = .addCity }
         case .setHome:
             closeInspector()
-            addingCity = false
-            jumpSearchActive = false
             clearPlaceSearch()
-            withAnimation(.easeOut(duration: 0.14)) { choosingHome = true }
+            withAnimation(.easeOut(duration: 0.14)) { activeSearch = .chooseHome }
         case .toggleGlobe:
             toggleGlobeMode()
         case .moveFocus(let delta):
@@ -694,10 +1039,8 @@ final class ElsewhenStore: ObservableObject {
         case .escape:
             if inspectedCity != nil {
                 closeInspector()
-            } else if addingCity || choosingHome || jumpSearchActive {
-                addingCity = false
-                choosingHome = false
-                jumpSearchActive = false
+            } else if activeSearch != nil {
+                activeSearch = nil
                 clearPlaceSearch()
             } else if scrubMinutes != 0 {
                 resetScrub()
@@ -772,7 +1115,22 @@ final class ElsewhenStore: ObservableObject {
         isGeocoding = false
     }
 
+    private func backfillCoordinatesIfNeeded(
+        city: TrackedCity,
+        apply: (GeocodedPlace) -> Void
+    ) async {
+        guard city.lat == nil || city.lon == nil, !Task.isCancelled else { return }
+        let key = city.factsKey
+        guard !geocodeBackfillInFlight.contains(key) else { return }
+        geocodeBackfillInFlight.insert(key)
+        defer { geocodeBackfillInFlight.remove(key) }
+        let match = await resolveRemotePlace(name: city.name, zoneID: city.zoneID)
+        guard !Task.isCancelled, let match else { return }
+        apply(match)
+    }
+
     func refreshWeatherAndCoordinates(force: Bool = false) {
+        guard persist else { return }
         weatherTask?.cancel()
         weatherTask = Task { [weak self] in
             guard let self else { return }
@@ -781,33 +1139,34 @@ final class ElsewhenStore: ObservableObject {
             let missingCities = self.cities.filter { $0.lat == nil || $0.lon == nil }
             for city in missingCities {
                 guard !Task.isCancelled else { return }
-                let key = city.factsKey
-                guard !self.geocodeBackfillInFlight.contains(key) else { continue }
-                self.geocodeBackfillInFlight.insert(key)
-                let match = await self.resolveRemotePlace(name: city.name, zoneID: city.zoneID)
-                self.geocodeBackfillInFlight.remove(key)
-                guard !Task.isCancelled else { return }
-                if let match, let liveIdx = self.cities.firstIndex(where: { $0.id == city.id }) {
-                    self.cities[liveIdx].lat = match.lat
-                    self.cities[liveIdx].lon = match.lon
-                }
-            }
-
-            if self.homeCity.lat == nil || self.homeCity.lon == nil {
-                guard !Task.isCancelled else { return }
-                let homeID = self.homeCity.id
-                let key = self.homeCity.factsKey
-                if !self.geocodeBackfillInFlight.contains(key) {
-                    self.geocodeBackfillInFlight.insert(key)
-                    let match = await self.resolveRemotePlace(name: self.homeCity.name, zoneID: self.homeCity.zoneID)
-                    self.geocodeBackfillInFlight.remove(key)
-                    guard !Task.isCancelled else { return }
-                    if let match, self.homeCity.id == homeID {
-                        self.homeCity.lat = match.lat
-                        self.homeCity.lon = match.lon
+                await self.backfillCoordinatesIfNeeded(city: city) { match in
+                    if let liveIdx = self.cities.firstIndex(where: { $0.id == city.id }) {
+                        self.cities[liveIdx].lat = match.lat
+                        self.cities[liveIdx].lon = match.lon
                     }
                 }
             }
+
+            if self.currentLocationEnabled {
+                let currentSnapshot = self.currentLocation
+                await self.backfillCoordinatesIfNeeded(city: currentSnapshot) { match in
+                    if self.currentLocation.id == currentSnapshot.id,
+                       self.currentLocation.factsKey == currentSnapshot.factsKey {
+                        self.currentLocation.lat = match.lat
+                        self.currentLocation.lon = match.lon
+                    }
+                }
+            }
+
+            let homeSnapshot = self.homeCity
+            await self.backfillCoordinatesIfNeeded(city: homeSnapshot) { match in
+                if self.homeCity.id == homeSnapshot.id,
+                   self.homeCity.factsKey == homeSnapshot.factsKey {
+                    self.homeCity.lat = match.lat
+                    self.homeCity.lon = match.lon
+                }
+            }
+            guard !Task.isCancelled else { return }
 
             // 2. Batch-fetch weather (current + ±48h hourly) only when Weather is enabled
             guard self.showWeather else { return }
@@ -815,7 +1174,7 @@ final class ElsewhenStore: ObservableObject {
             var entries: [(key: String, coord: GeoPoint)] = []
             var seen = Set<String>()
 
-            for city in [self.homeCity] + self.cities {
+            for city in [self.referenceCity, self.homeCity] + self.cities {
                 guard !seen.contains(city.factsKey),
                       let lat = city.lat, let lon = city.lon else { continue }
                 seen.insert(city.factsKey)
@@ -849,6 +1208,12 @@ final class ElsewhenStore: ObservableObject {
     private func saveHome() {
         if let data = try? JSONEncoder().encode(homeCity) {
             UserDefaults.standard.set(data, forKey: Keys.home)
+        }
+    }
+
+    private func saveCurrentLocation() {
+        if let data = try? JSONEncoder().encode(currentLocation) {
+            UserDefaults.standard.set(data, forKey: Keys.currentLocation)
         }
     }
 }

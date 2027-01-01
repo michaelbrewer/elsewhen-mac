@@ -59,8 +59,121 @@ public struct TrackedCity: Codable, Equatable, Hashable, Identifiable, Sendable 
     }
 }
 
+public enum LocationSource: String, Codable, Equatable, Sendable {
+    case coreLocation
+    case manual
+    case timezoneFallback
+
+    public func statusSubtitle(
+        cityName: String,
+        enabled: Bool,
+        authState: LocationAuthState
+    ) -> String {
+        if !enabled {
+            return "Off · Hidden from city list"
+        }
+        if self == .manual {
+            return "\(cityName) · Pinned manually"
+        }
+        if self == .coreLocation {
+            return "\(cityName) · via macOS Location Services"
+        }
+        switch authState {
+        case .denied, .restricted:
+            return "\(cityName) · Location access off (using timezone)"
+        case .unavailable:
+            return "\(cityName) · Timezone fallback"
+        case .notDetermined:
+            return "\(cityName) · Allow Location Services to auto-detect"
+        case .authorized:
+            return "\(cityName) · Updating location…"
+        }
+    }
+}
+
+public enum LocationPrecision: String, Codable, CaseIterable, Sendable {
+    case neighborhood
+    case metro
+}
+
+public enum LocationAuthState: Equatable, Sendable {
+    case notDetermined
+    case authorized
+    case denied
+    case restricted
+    case unavailable
+}
+
+public struct DisplayCityItem: Equatable, Identifiable, Sendable {
+    public let city: TrackedCity
+    public let isCurrentLocation: Bool
+    public let isHome: Bool
+
+    public init(city: TrackedCity, isCurrentLocation: Bool, isHome: Bool) {
+        self.city = city
+        self.isCurrentLocation = isCurrentLocation
+        self.isHome = isHome
+    }
+
+    public var id: String {
+        if isCurrentLocation { return "current" }
+        if isHome { return "home" }
+        return city.id.uuidString
+    }
+
+    public var canPin: Bool { !isCurrentLocation || isHome }
+    public var canRemove: Bool { !isCurrentLocation && !isHome }
+    public var canReorder: Bool { !isCurrentLocation && !isHome }
+
+    public static func roleLabel(isCurrentLocation: Bool, isHome: Bool) -> String? {
+        if isCurrentLocation && isHome { return "My Location · Home" }
+        if isCurrentLocation { return "My Location" }
+        if isHome { return "Home" }
+        return nil
+    }
+
+    public var roleLabel: String? {
+        Self.roleLabel(isCurrentLocation: isCurrentLocation, isHome: isHome)
+    }
+}
+
 /// Pure city-list mutation rules shared between ElsewhenStore and unit tests.
 public enum CityListRules {
+    /// Builds a `TrackedCity` with bundled coordinate & population fallback when missing.
+    public static func resolvedCity(
+        name: String,
+        lookupName: String? = nil,
+        zoneID: String,
+        lat: Double?,
+        lon: Double?,
+        region: String? = nil,
+        population: Int? = nil,
+        pinnedInMenuBar: Bool = false,
+        dataset: WorldDataset = .shared
+    ) -> TrackedCity {
+        let queryName = lookupName ?? name
+        let exactMatch = dataset.exactCity(named: queryName, zoneID: zoneID)
+        var resolvedLat = lat
+        var resolvedLon = lon
+        if resolvedLat == nil || resolvedLon == nil,
+           let match = exactMatch ?? dataset.city(forZoneID: zoneID) {
+            resolvedLat = match.lat
+            resolvedLon = match.lon
+        }
+        let resolvedPop = (population ?? 0) > 0
+            ? population
+            : exactMatch.flatMap { $0.population > 0 ? $0.population : nil }
+        return TrackedCity(
+            name: name,
+            zoneID: zoneID,
+            lat: resolvedLat,
+            lon: resolvedLon,
+            region: region,
+            pinnedInMenuBar: pinnedInMenuBar,
+            population: resolvedPop
+        )
+    }
+
     /// Appends a city with duplicate rejection, homonym disambiguation ("Name (Region)"),
     /// and bundled coordinate fallback. Returns the added city, or nil if duplicate.
     @discardableResult
@@ -72,48 +185,85 @@ public enum CityListRules {
         lon: Double?,
         region: String? = nil,
         population: Int? = nil,
+        existingCities: [TrackedCity] = [],
         dataset: WorldDataset = .shared
     ) -> TrackedCity? {
         let baseKey = TrackedCity.canonicalKey(name: name, zoneID: zoneID)
-        if cities.contains(where: { $0.factsKey == baseKey }) {
+        let allCities = cities + existingCities
+        if allCities.contains(where: { $0.factsKey == baseKey }) {
             return nil
         }
 
         var finalName = name
         if let region, !region.isEmpty,
-           cities.contains(where: { $0.name.lowercased() == name.lowercased() }) {
+           allCities.contains(where: { $0.name.lowercased() == name.lowercased() }) {
             finalName = "\(name) (\(region))"
         }
         let finalKey = TrackedCity.canonicalKey(name: finalName, zoneID: zoneID)
-        if cities.contains(where: { $0.factsKey == finalKey }) {
+        if allCities.contains(where: { $0.factsKey == finalKey }) {
             return nil
         }
 
-        var resolvedLat = lat
-        var resolvedLon = lon
-        let exactMatch = dataset.exactCity(named: name, zoneID: zoneID)
-        if resolvedLat == nil || resolvedLon == nil,
-           let match = exactMatch ?? dataset.city(forZoneID: zoneID) {
-            resolvedLat = match.lat
-            resolvedLon = match.lon
-        }
-        let resolvedPop = (population ?? 0) > 0 ? population : (exactMatch.flatMap { $0.population > 0 ? $0.population : nil })
-
-        let city = TrackedCity(
+        let city = resolvedCity(
             name: finalName,
+            lookupName: name,
             zoneID: zoneID,
-            lat: resolvedLat,
-            lon: resolvedLon,
+            lat: lat,
+            lon: lon,
             region: region,
-            population: resolvedPop
+            population: population,
+            dataset: dataset
         )
         cities.append(city)
         return city
     }
 
+    public static func isSamePlace(_ a: TrackedCity, _ b: TrackedCity, thresholdKm: Double = 35.0) -> Bool {
+        if a.factsKey == b.factsKey { return true }
+        guard a.zoneID.lowercased() == b.zoneID.lowercased(),
+              let aLat = a.lat, let aLon = a.lon,
+              let bLat = b.lat, let bLon = b.lon else {
+            return false
+        }
+        return SolarMath.distanceKm(from: GeoPoint(lat: aLat, lon: aLon), to: GeoPoint(lat: bLat, lon: bLon)) <= thresholdKm
+    }
+
+    public static func displayItems(
+        currentLocation: TrackedCity?,
+        homeCity: TrackedCity,
+        trackedCities: [TrackedCity]
+    ) -> [DisplayCityItem] {
+        guard let currentLocation else {
+            var items: [DisplayCityItem] = []
+            items.reserveCapacity(trackedCities.count + 1)
+            items.append(DisplayCityItem(city: homeCity, isCurrentLocation: false, isHome: true))
+            for city in trackedCities where city.factsKey != homeCity.factsKey {
+                items.append(DisplayCityItem(city: city, isCurrentLocation: false, isHome: false))
+            }
+            return items
+        }
+
+        let atHome = isSamePlace(currentLocation, homeCity)
+        let activeCurrent = atHome ? homeCity : currentLocation
+        var items: [DisplayCityItem] = []
+        items.reserveCapacity(trackedCities.count + (atHome ? 1 : 2))
+        if atHome {
+            // Use homeCity so reduced-accuracy jitter around home never flickers to a suburb and keeps homeCity.pinnedInMenuBar.
+            items.append(DisplayCityItem(city: homeCity, isCurrentLocation: true, isHome: true))
+        } else {
+            items.append(DisplayCityItem(city: currentLocation, isCurrentLocation: true, isHome: false))
+            items.append(DisplayCityItem(city: homeCity, isCurrentLocation: false, isHome: true))
+        }
+        for city in trackedCities {
+            if city.factsKey == activeCurrent.factsKey || city.factsKey == homeCity.factsKey { continue }
+            items.append(DisplayCityItem(city: city, isCurrentLocation: false, isHome: false))
+        }
+        return items
+    }
+
     @discardableResult
     public static func removeCity(from cities: inout [TrackedCity], id: UUID) -> Bool {
-        guard cities.count > 1, let idx = cities.firstIndex(where: { $0.id == id }) else {
+        guard let idx = cities.firstIndex(where: { $0.id == id }) else {
             return false
         }
         cities.remove(at: idx)
@@ -132,18 +282,83 @@ public enum CityListRules {
         return true
     }
 
-    /// Toggles menu-bar pinning while enforcing a maximum of `maxPinned` extra clocks (evicting oldest).
-    public static func togglePinned(in cities: inout [TrackedCity], id: UUID, maxPinned: Int = 2) {
-        guard let idx = cities.firstIndex(where: { $0.id == id }) else { return }
-        if cities[idx].pinnedInMenuBar {
-            cities[idx].pinnedInMenuBar = false
-        } else {
-            let pinnedIndices = cities.indices.filter { cities[$0].pinnedInMenuBar }
-            if pinnedIndices.count >= maxPinned, let oldest = pinnedIndices.first {
-                cities[oldest].pinnedInMenuBar = false
-            }
-            cities[idx].pinnedInMenuBar = true
+    @discardableResult
+    public static func migrateHomePin(
+        homeCity: inout TrackedCity,
+        cities: inout [TrackedCity]
+    ) -> Bool {
+        guard !homeCity.pinnedInMenuBar,
+              cities.contains(where: { $0.pinnedInMenuBar && isSamePlace($0, homeCity) }) else {
+            return false
         }
+        homeCity.pinnedInMenuBar = true
+        for idx in cities.indices where isSamePlace(cities[idx], homeCity) {
+            cities[idx].pinnedInMenuBar = false
+        }
+        return true
+    }
+
+    /// Toggles menu-bar pinning across homeCity and tracked cities while enforcing
+    /// at most `maxPinned` pinned items (evicting oldest in order: homeCity, then cities).
+    public static func togglePinned(
+        targetID: UUID,
+        homeCity: inout TrackedCity,
+        cities: inout [TrackedCity],
+        maxPinned: Int = 2
+    ) {
+        let homeKey = homeCity.factsKey
+        for idx in cities.indices where cities[idx].factsKey == homeKey {
+            cities[idx].pinnedInMenuBar = false
+        }
+
+        enum Slot {
+            case home
+            case city(Int)
+        }
+
+        let target: Slot
+        if targetID == homeCity.id {
+            target = .home
+        } else if let idx = cities.firstIndex(where: { $0.id == targetID && $0.factsKey != homeKey }) {
+            target = .city(idx)
+        } else {
+            return
+        }
+
+        func isPinned(_ slot: Slot) -> Bool {
+            switch slot {
+            case .home: return homeCity.pinnedInMenuBar
+            case .city(let idx): return cities[idx].pinnedInMenuBar
+            }
+        }
+
+        func setPinned(_ slot: Slot, _ value: Bool) {
+            switch slot {
+            case .home: homeCity.pinnedInMenuBar = value
+            case .city(let idx): cities[idx].pinnedInMenuBar = value
+            }
+        }
+
+        if isPinned(target) {
+            setPinned(target, false)
+            return
+        }
+
+        guard maxPinned > 0 else { return }
+
+        var pinned: [Slot] = []
+        if homeCity.pinnedInMenuBar {
+            pinned.append(.home)
+        }
+        for i in cities.indices where cities[i].pinnedInMenuBar {
+            pinned.append(.city(i))
+        }
+
+        let evictCount = max(0, pinned.count - (maxPinned - 1))
+        for i in 0..<evictCount {
+            setPinned(pinned[i], false)
+        }
+        setPinned(target, true)
     }
 }
 
@@ -345,14 +560,17 @@ public enum ClockMath {
         return t.meridiem.isEmpty ? t.digits : "\(t.digits) \(t.meridiem)"
     }
 
-    public static func formatMenuBarClock(at date: Date, hour24: Bool) -> String {
-        let tz = TimeZone.autoupdatingCurrent
-        let cal = localCalendar(for: tz)
+    public static func formatMenuBarClock(
+        at date: Date,
+        timeZone: TimeZone = .autoupdatingCurrent,
+        hour24: Bool
+    ) -> String {
+        let cal = localCalendar(for: timeZone)
         let comps = cal.dateComponents([.weekday, .month, .day, .hour, .minute], from: date)
         let wd = shortWeekdays[max(0, min(6, (comps.weekday ?? 1) - 1))]
         let mo = shortMonths[max(0, min(11, (comps.month ?? 1) - 1))]
         let day = comps.day ?? 1
-        let clock = formatClockString(at: date, timeZone: tz, hour24: hour24)
+        let clock = formatClockString(at: date, timeZone: timeZone, hour24: hour24)
         return "\(wd) \(mo) \(day)  \(clock)"
     }
 
@@ -367,14 +585,14 @@ public enum ClockMath {
     private static let shortWeekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-    /// Returns "Tomorrow", "Yesterday", or "" relative to `homeZone`.
-    public static func dayDiffLabel(at date: Date, zone: TimeZone, homeZone: TimeZone) -> String {
+    /// Returns "Tomorrow", "Yesterday", or "" relative to `referenceZone`.
+    public static func dayDiffLabel(at date: Date, zone: TimeZone, referenceZone: TimeZone) -> String {
         let calCity = localCalendar(for: zone)
-        let calHome = localCalendar(for: homeZone)
+        let calRef = localCalendar(for: referenceZone)
         let cCity = calCity.dateComponents([.year, .month, .day], from: date)
-        let cHome = calHome.dateComponents([.year, .month, .day], from: date)
+        let cRef = calRef.dateComponents([.year, .month, .day], from: date)
         guard let y1 = cCity.year, let m1 = cCity.month, let d1 = cCity.day,
-              let y2 = cHome.year, let m2 = cHome.month, let d2 = cHome.day else {
+              let y2 = cRef.year, let m2 = cRef.month, let d2 = cRef.day else {
             return ""
         }
         var utcCal = Calendar(identifier: .gregorian)
@@ -391,9 +609,9 @@ public enum ClockMath {
         return ""
     }
 
-    public static func relativeOffsetLabel(offsetMinutes: Int, homeOffsetMinutes: Int, isHome: Bool = false) -> String {
-        let diff = offsetMinutes - homeOffsetMinutes
-        if diff == 0 { return isHome ? "Here" : "Same" }
+    public static func relativeOffsetLabel(offsetMinutes: Int, referenceOffsetMinutes: Int, isCurrent: Bool = false) -> String {
+        let diff = offsetMinutes - referenceOffsetMinutes
+        if diff == 0 { return isCurrent ? "Here" : "Same" }
         return formatSignedHoursMinutes(diff)
     }
 

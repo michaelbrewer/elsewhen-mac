@@ -45,6 +45,7 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        store.stopLocationMonitoring()
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
@@ -117,7 +118,7 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
             store.$menuBarMode,
             store.$hour24,
             store.$now,
-            store.$homeCity
+            Publishers.CombineLatest3(store.$currentLocation, store.$homeCity, store.$currentLocationEnabled)
         )
         .receive(on: RunLoop.main)
         .sink { [weak self] _, _, _, _ in
@@ -126,27 +127,31 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
             }
         }
         .store(in: &cancellables)
-        store.$cities
-            .map { cities in
-                cities.filter(\.pinnedInMenuBar).prefix(2).map(\.factsKey).joined(separator: ",")
-            }
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.updateStatusItem(force: true)
-                }
-            }
-            .store(in: &cancellables)
+        Publishers.CombineLatest4(
+            store.$currentLocation,
+            store.$homeCity,
+            store.$cities,
+            store.$currentLocationEnabled
+        )
+        .receive(on: DispatchQueue.main)
+        .map { [weak self] _, _, _, _ in
+            self?.store.pinnedCities.map(\.factsKey).joined(separator: ",") ?? ""
+        }
+        .removeDuplicates()
+        .sink { [weak self] _ in
+            self?.updateStatusItem(force: true)
+        }
+        .store(in: &cancellables)
     }
 
     private func updateStatusItem(force: Bool) {
         guard let button = statusItem?.button else { return }
 
         let now = store.now
+        let currentCity = store.referenceCity
         let currentMinute = Int(now.timeIntervalSince1970) / 60
-        let currentTZOffset = TimeZone.autoupdatingCurrent.secondsFromGMT(for: now)
-        let targetSpin = store.homeCity.lon ?? -95.0
+        let currentTZOffset = currentCity.timeZone.secondsFromGMT(for: now)
+        let targetSpin = currentCity.lon ?? -95.0
         let pinned = store.pinnedCities
         let pinnedSig = pinned.map(\.factsKey).joined(separator: ",")
 
@@ -173,7 +178,7 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
 
         var parts: [String] = []
         if store.menuBarMode == .clockAndGlobe {
-            parts.append(ClockMath.formatMenuBarClock(at: now, hour24: store.hour24))
+            parts.append(ClockMath.formatMenuBarClock(at: now, timeZone: currentCity.timeZone, hour24: store.hour24))
         }
         for city in pinned {
             parts.append(ClockMath.compactMenuBarLabel(
@@ -221,10 +226,11 @@ final class ElsewhenAppDelegate: NSObject, NSApplicationDelegate, NSPopoverDeleg
         if pop.isShown {
             pop.performClose(nil)
         } else {
-            store.setPopoverOpen(true)
+            store.now = Date()
             NSApp.activate(ignoringOtherApps: true)
             pop.show(relativeTo: .zero, of: button, preferredEdge: .minY)
             pop.contentViewController?.view.window?.makeKey()
+            store.setPopoverOpen(true)
         }
     }
 

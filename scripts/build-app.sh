@@ -67,6 +67,10 @@ cat > "$APP_DIR/Contents/Info.plist" << EOF
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocationUsageDescription</key>
+    <string>Elsewhen uses a one-shot location fix (coarsened to ~1 km neighborhood resolution and matched offline) to show your current local time, daylight strip, and weather alongside your Home and saved world cities.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Elsewhen uses a one-shot location fix (coarsened to ~1 km neighborhood resolution and matched offline) to show your current local time, daylight strip, and weather alongside your Home and saved world cities.</string>
 </dict>
 </plist>
 EOF

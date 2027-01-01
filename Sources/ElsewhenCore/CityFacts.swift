@@ -48,7 +48,8 @@ public struct CityInspectorSummary: Equatable, Sendable {
     public static func build(
         for city: InspectedCity,
         at date: Date,
-        homeCoord: GeoPoint?,
+        referenceCoord: GeoPoint?,
+        isCurrentLocation: Bool,
         isHome: Bool,
         tzAbbr: String,
         offsetText: String,
@@ -85,11 +86,19 @@ public struct CityInspectorSummary: Equatable, Sendable {
         }()
 
         let distance: InspectorStatTile = {
-            guard !isHome, let h = homeCoord, let cLat = city.lat, let cLon = city.lon else {
-                return InspectorStatTile(value: isHome ? "Home" : "—", detail: isHome ? "Current base" : "No coords")
+            if isCurrentLocation {
+                return InspectorStatTile(value: "Here", detail: isHome ? "My Location · Home" : "Current location")
             }
-            let km = SolarMath.distanceKm(from: h, to: GeoPoint(lat: cLat, lon: cLon))
-            if km < 5.0 { return InspectorStatTile(value: metric ? "0 km" : "0 mi", detail: "Same area") }
+            guard let ref = referenceCoord, let cLat = city.lat, let cLon = city.lon else {
+                return InspectorStatTile(value: isHome ? "Home" : "—", detail: "No coords")
+            }
+            let km = SolarMath.distanceKm(from: ref, to: GeoPoint(lat: cLat, lon: cLon))
+            if km < 5.0 {
+                if isHome {
+                    return InspectorStatTile(value: "Home", detail: "Current base")
+                }
+                return InspectorStatTile(value: metric ? "0 km" : "0 mi", detail: "Same area")
+            }
             let distVal = metric ? km : km * 0.621371
             let distText = "\(Self.groupedInt(Int(distVal.rounded()))) \(metric ? "km" : "mi")"
             let flightText: String

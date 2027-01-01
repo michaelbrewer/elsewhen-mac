@@ -202,6 +202,68 @@ public final class WorldDataset: @unchecked Sendable {
         exactCity(named: name, zoneID: zoneID) ?? primaryCityByZone[zoneID]
     }
 
+    public func nearestCity(
+        lat: Double,
+        lon: Double,
+        maxDistanceKm: Double = 250.0,
+        maxRank: Int = 5
+    ) -> WorldCity? {
+        guard maxDistanceKm >= 0, lat.isFinite, lon.isFinite else { return nil }
+        let normLon = SolarMath.wrap180(lon)
+        let target = GeoPoint(lat: lat, lon: normLon)
+        let latSpanDeg = maxDistanceKm / 111.0
+        let polewardLat = min(89.0, abs(lat) + latSpanDeg)
+        let cosLat = max(0.08, cos(polewardLat * SolarMath.deg))
+        let lonSpanDeg = polewardLat >= 86.0 ? 180.0 : min(180.0, latSpanDeg / cosLat + 0.5)
+
+        var bestCity: WorldCity?
+        var bestDist = Double.infinity
+
+        for city in citiesSlice(maxRank: maxRank) {
+            if abs(city.lat - lat) > latSpanDeg { continue }
+            if abs(SolarMath.wrap180(city.lon - normLon)) > lonSpanDeg { continue }
+            let dist = SolarMath.distanceKm(from: target, to: GeoPoint(lat: city.lat, lon: city.lon))
+            if dist <= maxDistanceKm && dist < bestDist {
+                bestDist = dist
+                bestCity = city
+            }
+        }
+        return bestCity
+    }
+
+    /// Resolves coordinates offline against the bundled catalog, coarsening stored coords to ~1 km
+    /// (2 decimal places) so neighborhood weather & solar strips stay accurate without persisting exact GPS coordinates.
+    public func resolvedCurrentCity(
+        lat: Double,
+        lon: Double,
+        precision: LocationPrecision = .neighborhood,
+        fallbackZoneID: String = TimeZone.autoupdatingCurrent.identifier
+    ) -> TrackedCity {
+        let coarseLat = (lat * 100.0).rounded() / 100.0
+        let coarseLon = (lon * 100.0).rounded() / 100.0
+        let match: WorldCity? = switch precision {
+        case .neighborhood:
+            nearestCity(lat: lat, lon: lon)
+        case .metro:
+            nearestCity(lat: lat, lon: lon, maxDistanceKm: 35.0, maxRank: 3)
+                ?? nearestCity(lat: lat, lon: lon)
+        }
+        if let match {
+            return TrackedCity(
+                name: match.name,
+                zoneID: match.zoneID,
+                lat: coarseLat,
+                lon: coarseLon,
+                region: match.country.isEmpty ? nil : match.country,
+                population: match.population > 0 ? match.population : nil
+            )
+        }
+        var fallback = defaultHomeCity(localZoneID: fallbackZoneID)
+        fallback.lat = coarseLat
+        fallback.lon = coarseLon
+        return fallback
+    }
+
     public func searchZoneOptions(query: String, excluding: Set<String> = [], limit: Int = 8) -> [ZoneOption] {
         let idx = searchIndex()
         let q = Self.foldSearchText(query.trimmingCharacters(in: .whitespacesAndNewlines))

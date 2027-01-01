@@ -24,6 +24,8 @@ let package = Package(
             path: "Sources/Elsewhen",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreLocation"),
+                .linkedFramework("Network"),
                 .linkedFramework("SwiftUI")
             ]
         ),

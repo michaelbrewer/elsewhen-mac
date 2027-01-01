@@ -2,15 +2,15 @@
 
 A native SwiftUI & AppKit macOS menu bar world clock and spinnable 3D orthographic globe, inspired by Jason Fried's [Elsewhen](https://github.com/basecamp/omarchy/tree/quattro/shell/plugins/panels/elsewhen) for Omarchy.
 
-Requires **macOS 14 (Sonoma) or later** (Apple Silicon & Intel universal binary). Zero third-party Swift dependencies and zero macOS privacy prompts.
+Requires **macOS 14 (Sonoma) or later** (Apple Silicon & Intel universal binary). Zero third-party Swift dependencies; optional one-shot macOS Location Services coarsened to ~1 km and matched offline.
 
 <table>
   <tr>
-    <th width="50%">City List &amp; Daylight Strips</th>
+    <th width="50%">Current Location &amp; Home</th>
     <th width="50%">±48h Scrubbed Hourly Weather</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/list.png" alt="City List &amp; Daylight Strips" width="340" /></td>
+    <td align="center"><img src="docs/screenshots/list.png" alt="Current Location &amp; Home" width="340" /></td>
     <td align="center"><img src="docs/screenshots/list-scrubbed.png" alt="Scrubbed Hourly Weather" width="340" /></td>
   </tr>
   <tr>
@@ -29,9 +29,18 @@ Requires **macOS 14 (Sonoma) or later** (Apple Silicon & Intel universal binary)
     <td align="center"><img src="docs/screenshots/globe-world.png" alt="1× Global Overview" width="340" /></td>
     <td align="center"><img src="docs/screenshots/globe-zoom.png" alt="5× South Africa Coastal Zoom" width="340" /></td>
   </tr>
+  <tr>
+    <th width="50%">Location &amp; Feature Settings</th>
+    <th width="50%">Jump-to-City Globe Search</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/settings.png" alt="Location &amp; Feature Settings" width="340" /></td>
+    <td align="center"><img src="docs/screenshots/globe-jump.png" alt="Jump-to-City Globe Search" width="340" /></td>
+  </tr>
 </table>
 
 ## Features
+- **Always-available Current Location (distinct from Home)**: optional macOS Location Services (VPN-proof Wi-Fi positioning, one-shot fix coarsened to ~1 km and matched offline against **33,755 bundled cities**) automatically merges into a single **My Location · Home** card when you're at Home, splits into **Current Location → Home → Saved Cities** when travelling (with relative offsets, menu bar clock, great-circle arcs, and flight distances anchored to where you are), lets you choose **Exact** neighborhood or **Metro** place names (while keeping ~1 km coordinates for accurate local weather), hides completely when toggled off, and supports manual override anytime in **Settings**.
 - **23.4° tilted menu bar globe + pinned clocks**: toggle between **Globe Only** and **Date, Time & Globe** in **Settings** (`,`), plus pin up to 2 extra city clocks directly in the menu bar (`📌` on hover; unpin from hover, Settings, or right-click).
 - **Scrubbable 24h solar daylight strips**: live sunrise/sunset spans (including midnight sun & polar night), golden sun by day, hemisphere-accurate real moon phase by night (flipped in the Southern Hemisphere) with instant hover tooltips (`Waning Gibbous · 77%`), drag-to-reorder cards, and upcoming DST shift badges (`DST +1h in 3d`).
 - **True DST-aware timezone names & hover greetings**: reads macOS's native TZif zoneinfo (`PST`/`PDT`, `GMT`/`BST`, `SAST`, `JST`, `AEDT`, `NZDT`) and reveals time-of-day local-language greetings on hover.
@@ -85,7 +94,7 @@ swift test
 | `+` / `−` / `1` | Zoom globe in / out / reset to `1×` |
 | `T` / `U` / `F` | Toggle 12h·24h / Relative·UTC / °F·°C |
 | `I` | Open / close City Inspector Sheet (facts & solar stats) |
-| `,` / `⌘,` | Open / close Settings (Weather & Facts toggles, Menu Bar, Units) |
+| `,` / `⌘,` | Open / close Settings (Location, Weather & Facts toggles, Menu Bar, Units) |
 | `R` / `Esc` | Refresh weather / unwind settings, inspector, search, scrub, or view |
 
 ## Pairing with macOS's Built-in Clock
@@ -95,7 +104,7 @@ macOS doesn't allow removing the built-in top-right clock, so if you enable **Cl
 3. Hold `⌘` and drag Elsewhen next to the tiny analog clock icon.
 
 ## Privacy & Network
-Elsewhen works offline out of the box using bundled Natural Earth maps, **33,700+ GeoNames/Natural Earth cities**, local greetings, and curated city facts. Optional network requests go only to [Open-Meteo](https://open-meteo.com/) for live weather forecasts and remote town search (CC BY 4.0, non-commercial use) and [Wikipedia](https://en.wikipedia.org/) for on-demand city summaries when inspecting cities not in the bundled facts table (CC BY-SA 4.0, cached locally for 14 days; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)). No telemetry, no analytics, and no system permission prompts.
+Elsewhen has zero third-party Swift dependencies and works offline out of the box using bundled Natural Earth maps, **33,755 GeoNames/Natural Earth cities**, local greetings, and curated city facts. Optional macOS Location Services (one-shot fix stopped immediately, coarsened to ~1 km neighborhood resolution) matches your nearest city or neighborhood completely offline with zero third-party location APIs—or toggle **Current Location** off in **Settings** to hide it completely, or set your location manually. Optional network requests go only to [Open-Meteo](https://open-meteo.com/) for live weather forecasts and remote town search (CC BY 4.0, non-commercial use) and [Wikipedia](https://en.wikipedia.org/) for on-demand city summaries when inspecting cities not in the bundled facts table (CC BY-SA 4.0, cached locally for 14 days; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)). No telemetry and no analytics.
 
 ## License
 MIT — see [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

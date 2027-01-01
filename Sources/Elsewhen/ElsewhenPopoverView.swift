@@ -92,16 +92,15 @@ struct ElsewhenPopoverView: View {
             draggingCityID = nil
         }
         .onChange(of: store.focusCityID) { _, _ in spinHeroToTarget() }
+        .onChange(of: store.currentLocation) { _, _ in spinHeroToTarget() }
         .onChange(of: store.homeCity) { _, _ in spinHeroToTarget() }
+        .onChange(of: store.currentLocationEnabled) { _, _ in spinHeroToTarget() }
         .onChange(of: store.isPopoverOpen) { _, open in
             if !open {
                 draggingCityID = nil
                 stopZoomTimer()
                 zoomProgress = store.globeMode ? 1.0 : 0.0
             }
-        }
-        .onChange(of: store.addingCity) { _, active in
-            if active && store.choosingHome { store.choosingHome = false }
         }
     }
 
@@ -110,14 +109,36 @@ struct ElsewhenPopoverView: View {
             heroHeader
                 .zIndex(3)
 
-            if store.choosingHome && activeZoom < 0.01 {
+            if store.activeSearch == .chooseCurrentLocation && activeZoom < 0.01 {
                 CitySearchView(
                     store: store,
                     buttonTitle: "",
-                    placeholder: "Where are you?",
+                    placeholder: "Set current location…",
                     excludeKeys: [],
                     resultsAbove: false,
-                    isActive: $store.choosingHome
+                    isActive: store.searchBinding(for: .chooseCurrentLocation)
+                ) { pick in
+                    store.setManualCurrentLocation(
+                        name: pick.name,
+                        zoneID: pick.zoneID,
+                        lat: pick.lat,
+                        lon: pick.lon,
+                        region: pick.region,
+                        population: pick.population
+                    )
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+                .zIndex(3)
+            }
+
+            if store.activeSearch == .chooseHome && activeZoom < 0.01 {
+                CitySearchView(
+                    store: store,
+                    buttonTitle: "",
+                    placeholder: "Set your home city…",
+                    excludeKeys: [],
+                    resultsAbove: false,
+                    isActive: store.searchBinding(for: .chooseHome)
                 ) { pick in
                     store.setHome(
                         name: pick.name,
@@ -245,8 +266,7 @@ struct ElsewhenPopoverView: View {
                         store.focusCityID = nil
                     } else if !store.globeMode {
                         withAnimation(.easeOut(duration: 0.16)) {
-                            store.addingCity = false
-                            store.choosingHome.toggle()
+                            store.activeSearch = store.activeSearch == .chooseHome ? nil : .chooseHome
                         }
                     }
                 } label: {
@@ -258,7 +278,7 @@ struct ElsewhenPopoverView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .help(store.scrubMinutes != 0 ? "Click to return to live time (0)" : "Click to set your home location (W)")
+                .help(store.scrubMinutes != 0 ? "Click to return to live time (0)" : "Click to set your home city (W)")
 
                 if store.scrubMinutes != 0 {
                     Button("Now") {
@@ -319,38 +339,16 @@ struct ElsewhenPopoverView: View {
     private var cityListStage: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 8) {
-                ForEach(Array(store.cities.enumerated()), id: \.element.id) { index, city in
+                ForEach(Array(store.displayItems.enumerated()), id: \.element.id) { index, item in
                     let k = TransitionMath.rowKnock(index: index, zoom: activeZoom)
-                    CityRowView(
-                        city: city,
-                        store: store,
-                        canRemove: store.cities.count > 1,
-                        isFocused: store.focusCityID == city.id,
-                        onFocus: {
-                            store.focusCityID = (store.focusCityID == city.id) ? nil : city.id
-                        },
-                        onRemove: {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                store.removeCity(city)
-                            }
-                        }
-                    )
-                    .scaleEffect(k.scale)
-                    .rotationEffect(.degrees(k.rotationDegrees))
-                    .offset(x: k.x, y: k.y)
-                    .zIndex(Double(index))
-                    .onDrag {
-                        draggingCityID = city.id
-                        return NSItemProvider(object: city.id.uuidString as NSString)
-                    }
-                    .onDrop(of: [.text], delegate: CityReorderDropDelegate(
-                        targetID: city.id,
-                        draggingID: $draggingCityID,
-                        store: store
-                    ))
+                    cityRow(for: item)
+                        .scaleEffect(k.scale)
+                        .rotationEffect(.degrees(k.rotationDegrees))
+                        .offset(x: k.x, y: k.y)
+                        .zIndex(Double(index))
                 }
 
-                let addKnock = TransitionMath.rowKnock(index: store.cities.count, zoom: activeZoom)
+                let addKnock = TransitionMath.rowKnock(index: store.displayItems.count, zoom: activeZoom)
                 CitySearchView(
                     store: store,
                     buttonTitle: "Add city or town",
@@ -358,7 +356,7 @@ struct ElsewhenPopoverView: View {
                     excludeKeys: store.trackedKeySet,
                     resultsAbove: false,
                     shortcutHint: "A",
-                    isActive: $store.addingCity
+                    isActive: store.searchBinding(for: .addCity)
                 ) { pick in
                     store.addCity(
                         name: pick.name,
@@ -372,11 +370,43 @@ struct ElsewhenPopoverView: View {
                 .scaleEffect(addKnock.scale)
                 .rotationEffect(.degrees(addKnock.rotationDegrees))
                 .offset(x: addKnock.x, y: addKnock.y)
-                .zIndex(Double(store.cities.count))
+                .zIndex(Double(store.displayItems.count))
             }
             .padding(.top, 4)
             .padding(.horizontal, 2)
             .padding(.bottom, 6)
+        }
+    }
+
+    @ViewBuilder
+    private func cityRow(for item: DisplayCityItem) -> some View {
+        let row = CityRowView(
+            item: item,
+            store: store,
+            isFocused: store.focusCityID == item.city.id,
+            onFocus: {
+                store.focusCityID = (store.focusCityID == item.city.id) ? nil : item.city.id
+            },
+            onRemove: {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    store.removeCity(item.city)
+                }
+            }
+        )
+
+        if item.canReorder {
+            row
+                .onDrag {
+                    draggingCityID = item.city.id
+                    return NSItemProvider(object: item.city.id.uuidString as NSString)
+                }
+                .onDrop(of: [.text], delegate: CityReorderDropDelegate(
+                    targetID: item.city.id,
+                    draggingID: $draggingCityID,
+                    store: store
+                ))
+        } else {
+            row
         }
     }
 

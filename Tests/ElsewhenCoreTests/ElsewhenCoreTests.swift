@@ -152,7 +152,7 @@ final class ElsewhenCoreTests: XCTestCase {
         let date143PM = carlsbad113AM.addingTimeInterval(scrub143PM * 60.0)
         XCTAssertEqual(ClockMath.formatDateLabel(at: date143PM, timeZone: la), "Tue, Dec 29")
         XCTAssertEqual(ClockMath.formatDateLabel(at: date143PM, timeZone: za), "Tue, Dec 29")
-        XCTAssertEqual(ClockMath.dayDiffLabel(at: date143PM, zone: za, homeZone: la), "")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: date143PM, zone: za, referenceZone: la), "")
 
         // Dragging to ~8:52 PM (1252 / 1439) -> +1179m (+19h 39m), Tue Dec 29 in Carlsbad & Wed Dec 30 Tomorrow in Knysna
         let scrub852PM = ClockMath.scrubDeltaMinutes(targetFraction: 1252.0 / 1439.0, cityDisplayedMinutes: baseMin)
@@ -160,7 +160,7 @@ final class ElsewhenCoreTests: XCTestCase {
         let date852PM = carlsbad113AM.addingTimeInterval(scrub852PM * 60.0)
         XCTAssertEqual(ClockMath.formatDateLabel(at: date852PM, timeZone: la), "Tue, Dec 29")
         XCTAssertEqual(ClockMath.formatDateLabel(at: date852PM, timeZone: za), "Wed, Dec 30")
-        XCTAssertEqual(ClockMath.dayDiffLabel(at: date852PM, zone: za, homeZone: la), "Tomorrow")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: date852PM, zone: za, referenceZone: la), "Tomorrow")
 
         // Dragging Knysna's strip while it's already showing Wed Dec 30 stays on Wed Dec 30
         let knysnaMin = ClockMath.minuteOfDay(at: date852PM, timeZone: za)
@@ -300,17 +300,17 @@ final class ElsewhenCoreTests: XCTestCase {
 
         // 2026-12-31 20:00 UTC -> LA is Dec 31 12:00 PM; Tokyo is Jan 1, 2027 5:00 AM (year rollover!)
         let nyeUTC = Date(timeIntervalSince1970: 1798747200)
-        XCTAssertEqual(ClockMath.dayDiffLabel(at: nyeUTC, zone: tokyo, homeZone: la), "Tomorrow")
-        XCTAssertEqual(ClockMath.dayDiffLabel(at: nyeUTC, zone: la, homeZone: tokyo), "Yesterday")
-        XCTAssertEqual(ClockMath.dayDiffLabel(at: nyeUTC, zone: cairo, homeZone: joburg), "")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: nyeUTC, zone: tokyo, referenceZone: la), "Tomorrow")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: nyeUTC, zone: la, referenceZone: tokyo), "Yesterday")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: nyeUTC, zone: cairo, referenceZone: joburg), "")
         // Across the international date line: UTC-11 vs UTC+14 = 25h -> +2d when Kiritimati crosses midnight ahead
         let dateLineInstant = Date(timeIntervalSince1970: 1798725600) // 2026-12-31 14:00 UTC -> Pago Pago 03:00 Dec 31, Kiritimati 04:00 Jan 1
-        XCTAssertEqual(ClockMath.dayDiffLabel(at: dateLineInstant, zone: kiritimati, homeZone: pagoPago), "Tomorrow")
+        XCTAssertEqual(ClockMath.dayDiffLabel(at: dateLineInstant, zone: kiritimati, referenceZone: pagoPago), "Tomorrow")
 
-        // Same UTC+2 offset: only Home prints "Here", non-home prints "Same"
-        XCTAssertEqual(ClockMath.relativeOffsetLabel(offsetMinutes: 120, homeOffsetMinutes: 120, isHome: true), "Here")
-        XCTAssertEqual(ClockMath.relativeOffsetLabel(offsetMinutes: 120, homeOffsetMinutes: 120, isHome: false), "Same")
-        XCTAssertEqual(ClockMath.relativeOffsetLabel(offsetMinutes: 330, homeOffsetMinutes: 0, isHome: false), "+5h 30m")
+        // Same UTC+2 offset: only Current Location prints "Here", non-current prints "Same"
+        XCTAssertEqual(ClockMath.relativeOffsetLabel(offsetMinutes: 120, referenceOffsetMinutes: 120, isCurrent: true), "Here")
+        XCTAssertEqual(ClockMath.relativeOffsetLabel(offsetMinutes: 120, referenceOffsetMinutes: 120, isCurrent: false), "Same")
+        XCTAssertEqual(ClockMath.relativeOffsetLabel(offsetMinutes: 330, referenceOffsetMinutes: 0, isCurrent: false), "+5h 30m")
     }
 
     func testNormalSunTimesAndMidnightWraparound() {
@@ -506,25 +506,63 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertEqual(list.count, 3)
 
         // Max-2 menu bar pinning evicts the earliest pinned city when pinning a 3rd
+        var home = TrackedCity(name: "Carlsbad", zoneID: "America/Los_Angeles", lat: 33.16, lon: -117.35)
         let id0 = list[0].id
         let id1 = list[1].id
         let id2 = list[2].id
-        CityListRules.togglePinned(in: &list, id: id0)
-        CityListRules.togglePinned(in: &list, id: id1)
+        CityListRules.togglePinned(targetID: id0, homeCity: &home, cities: &list)
+        CityListRules.togglePinned(targetID: id1, homeCity: &home, cities: &list)
         XCTAssertEqual(list.filter(\.pinnedInMenuBar).map(\.id), [id0, id1])
 
-        CityListRules.togglePinned(in: &list, id: id2)
+        CityListRules.togglePinned(targetID: id2, homeCity: &home, cities: &list)
         XCTAssertEqual(list.filter(\.pinnedInMenuBar).map(\.id), [id1, id2])
 
         // Reorder moves item cleanly
         XCTAssertTrue(CityListRules.moveCity(in: &list, fromID: id2, toID: id0))
         XCTAssertEqual(list.map(\.id), [id2, id0, id1])
 
-        // Cannot remove the last remaining city
+        // Can remove all saved cities down to 0 (Current Location & Home stay pinned outside `cities`)
         XCTAssertTrue(CityListRules.removeCity(from: &list, id: id0))
         XCTAssertTrue(CityListRules.removeCity(from: &list, id: id1))
+        XCTAssertTrue(CityListRules.removeCity(from: &list, id: id2))
+        XCTAssertTrue(list.isEmpty)
         XCTAssertFalse(CityListRules.removeCity(from: &list, id: id2))
-        XCTAssertEqual(list.count, 1)
+
+        // existingCities (Current Location / Home) trigger duplicate rejection & homonym disambiguation
+        let homeLondonUK = TrackedCity(name: "London", zoneID: "Europe/London", lat: 51.51, lon: -0.13)
+        let currentTokyo = TrackedCity(name: "Tokyo", zoneID: "Asia/Tokyo", lat: 35.69, lon: 139.69)
+        var saved: [TrackedCity] = []
+        XCTAssertNil(CityListRules.addCity(
+            to: &saved,
+            name: "London",
+            zoneID: "Europe/London",
+            lat: 51.51,
+            lon: -0.13,
+            region: "United Kingdom",
+            existingCities: [currentTokyo, homeLondonUK]
+        ))
+        XCTAssertNil(CityListRules.addCity(
+            to: &saved,
+            name: "Tokyo",
+            zoneID: "Asia/Tokyo",
+            lat: 35.69,
+            lon: 139.69,
+            region: "Japan",
+            existingCities: [currentTokyo, homeLondonUK]
+        ))
+        XCTAssertTrue(saved.isEmpty)
+
+        let disambigLondonCA = CityListRules.addCity(
+            to: &saved,
+            name: "London",
+            zoneID: "America/Toronto",
+            lat: 42.98,
+            lon: -81.25,
+            region: "Canada",
+            existingCities: [currentTokyo, homeLondonUK]
+        )
+        XCTAssertEqual(disambigLondonCA?.name, "London (Canada)")
+        XCTAssertEqual(saved.count, 1)
     }
 
     func testExpandedCitiesPerformanceAndSpatialFilter() {
@@ -651,7 +689,8 @@ final class ElsewhenCoreTests: XCTestCase {
         let summary = CityInspectorSummary.build(
             for: ct,
             at: dec,
-            homeCoord: GeoPoint(lat: 34.05, lon: -118.24),
+            referenceCoord: GeoPoint(lat: 34.05, lon: -118.24),
+            isCurrentLocation: false,
             isHome: false,
             tzAbbr: "SAST",
             offsetText: "+10h",
@@ -676,5 +715,382 @@ final class ElsewhenCoreTests: XCTestCase {
         XCTAssertEqual(CityFactsClient.formatCompactSunTime(337, hour24: false), "5:37a")
         XCTAssertEqual(CityFactsClient.formatCompactSunTime(1200, hour24: false), "8:00p")
         XCTAssertEqual(CityFactsClient.formatCompactSunTime(1200, hour24: true), "20:00")
+    }
+
+    func testNearestCityAndResolvedCurrentCity() {
+        let dataset = WorldDataset.shared
+
+        // Exact & near-city resolution (Cape Town never collapses to timezone hub Johannesburg)
+        let ct = dataset.nearestCity(lat: -33.9249, lon: 18.4241)
+        XCTAssertEqual(ct?.name, "Cape Town")
+        XCTAssertEqual(ct?.zoneID, "Africa/Johannesburg")
+
+        let carlsbad = dataset.nearestCity(lat: 33.1581, lon: -117.3506)
+        XCTAssertEqual(carlsbad?.name, "Carlsbad")
+        XCTAssertEqual(carlsbad?.zoneID, "America/Los_Angeles")
+
+        let knysna = dataset.nearestCity(lat: -34.0363, lon: 23.0471)
+        XCTAssertEqual(knysna?.name, "Knysna")
+        XCTAssertEqual(knysna?.zoneID, "Africa/Johannesburg")
+
+        // Mid-ocean returns nil within 250 km
+        XCTAssertNil(dataset.nearestCity(lat: 0.0, lon: -30.0, maxDistanceKm: 250.0))
+        XCTAssertNil(dataset.nearestCity(lat: -48.8767, lon: -123.3933, maxDistanceKm: 250.0))
+
+        // Dateline safety: Funafuti (-8.52, 179.22) matched from western side of ±180° (-8.52, -179.8)
+        let dateline = dataset.nearestCity(lat: -8.52, lon: -179.8)
+        XCTAssertEqual(dateline?.name, "Funafuti")
+
+        // High-latitude safety: Longyearbyen (78.22, 15.55) matched ~101 km east at 78.22°N
+        let arctic = dataset.nearestCity(lat: 78.22, lon: 20.0)
+        XCTAssertEqual(arctic?.name, "Longyearbyen")
+
+        // Midpoint nearer Algeciras (36.13, -5.45) than Gibraltar (36.13, -5.38)
+        XCTAssertEqual(dataset.nearestCity(lat: 36.13, lon: -5.42)?.name, "Algeciras")
+
+        // resolvedCurrentCity ignores locked Mac timezone and coarsens coordinates to 2 decimals (~1 km neighborhood privacy)
+        let resolvedCT = dataset.resolvedCurrentCity(lat: -33.9249, lon: 18.4241, fallbackZoneID: "America/Los_Angeles")
+        XCTAssertEqual(resolvedCT.name, "Cape Town")
+        XCTAssertEqual(resolvedCT.zoneID, "Africa/Johannesburg")
+        XCTAssertEqual(resolvedCT.lat ?? 0, -33.92, accuracy: 1e-9)
+        XCTAssertEqual(resolvedCT.lon ?? 0, 18.42, accuracy: 1e-9)
+        XCTAssertEqual(resolvedCT.region, "South Africa")
+        XCTAssertGreaterThan(resolvedCT.population ?? 0, 1_000_000)
+
+        // Exact neighborhood (default) vs Metro precision both coarsen stored coordinates to ~1 km
+        let rondeboschExact = dataset.resolvedCurrentCity(lat: -33.9587, lon: 18.4762, precision: .neighborhood)
+        XCTAssertEqual(rondeboschExact.name, "Rondebosch")
+        XCTAssertEqual(rondeboschExact.zoneID, "Africa/Johannesburg")
+        XCTAssertEqual(rondeboschExact.lat ?? 0, -33.96, accuracy: 1e-9)
+        XCTAssertEqual(rondeboschExact.lon ?? 0, 18.48, accuracy: 1e-9)
+
+        let rondeboschMetro = dataset.resolvedCurrentCity(lat: -33.9587, lon: 18.4762, precision: .metro)
+        XCTAssertEqual(rondeboschMetro.name, "Cape Town")
+        XCTAssertEqual(rondeboschMetro.zoneID, "Africa/Johannesburg")
+        XCTAssertEqual(rondeboschMetro.lat ?? 0, -33.96, accuracy: 1e-9)
+        XCTAssertEqual(rondeboschMetro.lon ?? 0, 18.48, accuracy: 1e-9)
+
+        // Towns >35 km from a major hub (Carlsbad is ~41 km from San Diego) keep their own name in Metro mode
+        let carlsbadMetro = dataset.resolvedCurrentCity(lat: 33.16, lon: -117.35, precision: .metro)
+        XCTAssertEqual(carlsbadMetro.name, "Carlsbad")
+
+        // resolvedCurrentCity mid-ocean fallback preserves real coordinates with fallback timezone city
+        let resolvedOcean = dataset.resolvedCurrentCity(lat: 0.0, lon: -30.0, fallbackZoneID: "America/Los_Angeles")
+        XCTAssertEqual(resolvedOcean.zoneID, "America/Los_Angeles")
+        XCTAssertEqual(resolvedOcean.lat, 0.0)
+        XCTAssertEqual(resolvedOcean.lon, -30.0)
+    }
+
+    func testIsSamePlaceAndDisplayItems() {
+        let carlsbadHome = TrackedCity(
+            name: "Carlsbad",
+            zoneID: "America/Los_Angeles",
+            lat: 33.16,
+            lon: -117.35,
+            pinnedInMenuBar: true
+        )
+        let oceansideJitter = TrackedCity(name: "Oceanside", zoneID: "America/Los_Angeles", lat: 33.20, lon: -117.38)
+        let seattle = TrackedCity(name: "Seattle", zoneID: "America/Los_Angeles", lat: 47.61, lon: -122.33)
+        let capeTown = TrackedCity(name: "Cape Town", zoneID: "Africa/Johannesburg", lat: -33.92, lon: 18.42)
+        let london = TrackedCity(name: "London", zoneID: "Europe/London", lat: 51.51, lon: -0.13)
+        let tokyo = TrackedCity(name: "Tokyo", zoneID: "Asia/Tokyo", lat: 35.69, lon: 139.69)
+
+        // isSamePlace rules
+        let carlsbadNoCoords = TrackedCity(name: "carlsbad", zoneID: "america/los_angeles")
+        XCTAssertTrue(CityListRules.isSamePlace(carlsbadHome, carlsbadNoCoords))
+        XCTAssertTrue(CityListRules.isSamePlace(carlsbadHome, oceansideJitter))
+        XCTAssertFalse(CityListRules.isSamePlace(carlsbadHome, seattle))
+        let gibraltar = TrackedCity(name: "Gibraltar", zoneID: "Europe/Gibraltar", lat: 36.13, lon: -5.38)
+        let algeciras = TrackedCity(name: "Algeciras", zoneID: "Europe/Madrid", lat: 36.13, lon: -5.45)
+        XCTAssertFalse(CityListRules.isSamePlace(gibraltar, algeciras))
+
+        // At home (including ~5 km reduced-accuracy suburb jitter): merges into slot 0 using homeCity,
+        // deduplicates exact saved copy of homeCity, but keeps nearby distinct cities (e.g. Oceanside ~5 km away) visible
+        let savedCarlsbad = TrackedCity(name: "Carlsbad", zoneID: "America/Los_Angeles", lat: 33.16, lon: -117.35)
+        let savedOceanside = TrackedCity(name: "Oceanside", zoneID: "America/Los_Angeles", lat: 33.20, lon: -117.38)
+        let atHomeItems = CityListRules.displayItems(
+            currentLocation: oceansideJitter,
+            homeCity: carlsbadHome,
+            trackedCities: [savedCarlsbad, savedOceanside, london, seattle]
+        )
+        XCTAssertEqual(atHomeItems.count, 4)
+        XCTAssertEqual(atHomeItems[0].id, "current")
+        XCTAssertEqual(atHomeItems[0].city, carlsbadHome)
+        XCTAssertTrue(atHomeItems[0].city.pinnedInMenuBar)
+        XCTAssertTrue(atHomeItems[0].isCurrentLocation)
+        XCTAssertTrue(atHomeItems[0].isHome)
+        XCTAssertEqual(atHomeItems[0].roleLabel, "My Location · Home")
+        XCTAssertTrue(atHomeItems[0].canPin)
+        XCTAssertFalse(atHomeItems[0].canRemove)
+        XCTAssertFalse(atHomeItems[0].canReorder)
+        XCTAssertEqual(atHomeItems[1].city.name, "Oceanside")
+        XCTAssertTrue(atHomeItems[1].canPin)
+        XCTAssertTrue(atHomeItems[1].canRemove)
+        XCTAssertTrue(atHomeItems[1].canReorder)
+        XCTAssertNil(atHomeItems[1].roleLabel)
+        XCTAssertEqual(atHomeItems[2].city.name, "London")
+        XCTAssertEqual(atHomeItems[3].city.name, "Seattle")
+
+        // Travelling: Current Location slot 0 (not pinnable), Home slot 1 (pinnable),
+        // nearby saved cities within 35 km (Yokohama ~28 km from Tokyo) remain visible
+        let yokohama = TrackedCity(name: "Yokohama", zoneID: "Asia/Tokyo", lat: 35.4437, lon: 139.6380)
+        let travelItems = CityListRules.displayItems(
+            currentLocation: tokyo,
+            homeCity: carlsbadHome,
+            trackedCities: [savedCarlsbad, tokyo, yokohama, capeTown, london]
+        )
+        XCTAssertEqual(travelItems.count, 5)
+        XCTAssertEqual(travelItems[0].id, "current")
+        XCTAssertEqual(travelItems[0].city.name, "Tokyo")
+        XCTAssertTrue(travelItems[0].isCurrentLocation)
+        XCTAssertFalse(travelItems[0].isHome)
+        XCTAssertEqual(travelItems[0].roleLabel, "My Location")
+        XCTAssertFalse(travelItems[0].canPin)
+        XCTAssertFalse(travelItems[0].canRemove)
+        XCTAssertEqual(travelItems[1].id, "home")
+        XCTAssertEqual(travelItems[1].city.name, "Carlsbad")
+        XCTAssertFalse(travelItems[1].isCurrentLocation)
+        XCTAssertTrue(travelItems[1].isHome)
+        XCTAssertEqual(travelItems[1].roleLabel, "Home")
+        XCTAssertTrue(travelItems[1].canPin)
+        XCTAssertFalse(travelItems[1].canRemove)
+        XCTAssertEqual(travelItems[2].city.name, "Yokohama")
+        XCTAssertEqual(travelItems[3].city.name, "Cape Town")
+        XCTAssertEqual(travelItems[4].city.name, "London")
+
+        // Nearby city within 35 km also stays visible when Home is Tokyo
+        let atHomeTokyo = CityListRules.displayItems(
+            currentLocation: tokyo,
+            homeCity: tokyo,
+            trackedCities: [tokyo, yokohama, london]
+        )
+        XCTAssertEqual(atHomeTokyo.map(\.city.name), ["Tokyo", "Yokohama", "London"])
+
+        // Current Location disabled (nil): removed completely; Home is slot 0 followed by deduplicated saved cities
+        let hiddenCurrentItems = CityListRules.displayItems(
+            currentLocation: nil,
+            homeCity: carlsbadHome,
+            trackedCities: [savedCarlsbad, capeTown, london]
+        )
+        XCTAssertEqual(hiddenCurrentItems.map(\.city.name), ["Carlsbad", "Cape Town", "London"])
+        XCTAssertEqual(hiddenCurrentItems[0].id, "home")
+        XCTAssertFalse(hiddenCurrentItems[0].isCurrentLocation)
+        XCTAssertTrue(hiddenCurrentItems[0].isHome)
+        XCTAssertEqual(hiddenCurrentItems[0].roleLabel, "Home")
+        XCTAssertTrue(hiddenCurrentItems[0].canPin)
+        XCTAssertFalse(hiddenCurrentItems[0].canRemove)
+
+        // Static roleLabel helper & CityListRules.resolvedCity coordinate/population enrichment
+        XCTAssertEqual(DisplayCityItem.roleLabel(isCurrentLocation: true, isHome: true), "My Location · Home")
+        XCTAssertEqual(DisplayCityItem.roleLabel(isCurrentLocation: true, isHome: false), "My Location")
+        XCTAssertEqual(DisplayCityItem.roleLabel(isCurrentLocation: false, isHome: true), "Home")
+        XCTAssertNil(DisplayCityItem.roleLabel(isCurrentLocation: false, isHome: false))
+
+        let enriched = CityListRules.resolvedCity(
+            name: "Cape Town",
+            zoneID: "Africa/Johannesburg",
+            lat: nil,
+            lon: nil,
+            region: "South Africa",
+            pinnedInMenuBar: true
+        )
+        XCTAssertEqual(enriched.lat ?? 0, -33.92, accuracy: 0.1)
+        XCTAssertEqual(enriched.lon ?? 0, 18.42, accuracy: 0.1)
+        XCTAssertGreaterThan(enriched.population ?? 0, 1_000_000)
+        XCTAssertTrue(enriched.pinnedInMenuBar)
+    }
+
+    func testTogglePinnedMigrateHomePinAndLocationStatusSubtitle() {
+        var home = TrackedCity(name: "Carlsbad", zoneID: "America/Los_Angeles", lat: 33.16, lon: -117.35)
+        var cities = [
+            TrackedCity(name: "Cape Town", zoneID: "Africa/Johannesburg", lat: -33.92, lon: 18.42),
+            TrackedCity(name: "London", zoneID: "Europe/London", lat: 51.51, lon: -0.13),
+            TrackedCity(name: "Tokyo", zoneID: "Asia/Tokyo", lat: 35.69, lon: 139.69)
+        ]
+
+        // Pin home and Cape Town (max 2)
+        CityListRules.togglePinned(targetID: home.id, homeCity: &home, cities: &cities)
+        CityListRules.togglePinned(targetID: cities[0].id, homeCity: &home, cities: &cities)
+        XCTAssertTrue(home.pinnedInMenuBar)
+        XCTAssertTrue(cities[0].pinnedInMenuBar)
+
+        // Pinning London evicts earliest pinned (home)
+        CityListRules.togglePinned(targetID: cities[1].id, homeCity: &home, cities: &cities)
+        XCTAssertFalse(home.pinnedInMenuBar)
+        XCTAssertTrue(cities[0].pinnedInMenuBar)
+        XCTAssertTrue(cities[1].pinnedInMenuBar)
+
+        // Travel case: Cape Town matches currentLocation so it is hidden in displayItems,
+        // yet pinning Tokyo must still evict Cape Town so total pinned flags never exceed 2 on return home
+        let capeTownCurrent = TrackedCity(name: "Cape Town", zoneID: "Africa/Johannesburg", lat: -33.92, lon: 18.42)
+        let hiddenDisplay = CityListRules.displayItems(currentLocation: capeTownCurrent, homeCity: home, trackedCities: cities)
+        XCTAssertFalse(hiddenDisplay.dropFirst().contains { $0.city.id == cities[0].id })
+
+        CityListRules.togglePinned(targetID: cities[2].id, homeCity: &home, cities: &cities)
+        XCTAssertFalse(cities[0].pinnedInMenuBar)
+        XCTAssertTrue(cities[1].pinnedInMenuBar)
+        XCTAssertTrue(cities[2].pinnedInMenuBar)
+        XCTAssertEqual(([home] + cities).filter(\.pinnedInMenuBar).count, 2)
+
+        // Unpinning London leaves only Tokyo
+        CityListRules.togglePinned(targetID: cities[1].id, homeCity: &home, cities: &cities)
+        XCTAssertFalse(cities[1].pinnedInMenuBar)
+        XCTAssertTrue(cities[2].pinnedInMenuBar)
+
+        // Hidden duplicate of homeCity in cities has its pin cleared and never lingers or double-counts
+        var dupHome = TrackedCity(name: "Carlsbad", zoneID: "America/Los_Angeles", lat: 33.16, lon: -117.35, pinnedInMenuBar: true)
+        var citiesWithDup = [dupHome, cities[1], cities[2]]
+        CityListRules.togglePinned(targetID: home.id, homeCity: &home, cities: &citiesWithDup)
+        XCTAssertTrue(home.pinnedInMenuBar)
+        XCTAssertFalse(citiesWithDup[0].pinnedInMenuBar)
+        XCTAssertTrue(citiesWithDup[2].pinnedInMenuBar)
+        XCTAssertEqual(([home] + citiesWithDup).filter(\.pinnedInMenuBar).count, 2)
+
+        // migrateHomePin transfers legacy pin from duplicate in cities onto homeCity and clears all matching entries
+        var unpinnedHome = TrackedCity(name: "Carlsbad", zoneID: "America/Los_Angeles", lat: 33.16, lon: -117.35, pinnedInMenuBar: false)
+        dupHome.pinnedInMenuBar = true
+        let nearbyHomeSuburb = TrackedCity(name: "Oceanside", zoneID: "America/Los_Angeles", lat: 33.20, lon: -117.38, pinnedInMenuBar: true)
+        let pinnedLondon = TrackedCity(name: "London", zoneID: "Europe/London", lat: 51.51, lon: -0.13, pinnedInMenuBar: true)
+        var legacyCities = [dupHome, nearbyHomeSuburb, pinnedLondon]
+        XCTAssertTrue(CityListRules.migrateHomePin(homeCity: &unpinnedHome, cities: &legacyCities))
+        XCTAssertTrue(unpinnedHome.pinnedInMenuBar)
+        XCTAssertFalse(legacyCities[0].pinnedInMenuBar)
+        XCTAssertFalse(legacyCities[1].pinnedInMenuBar)
+        XCTAssertTrue(legacyCities[2].pinnedInMenuBar)
+        // Idempotent once homeCity is already pinned, and returns false when no matching pinned city exists
+        XCTAssertFalse(CityListRules.migrateHomePin(homeCity: &unpinnedHome, cities: &legacyCities))
+        unpinnedHome.pinnedInMenuBar = false
+        XCTAssertFalse(CityListRules.migrateHomePin(homeCity: &unpinnedHome, cities: &legacyCities))
+        XCTAssertFalse(unpinnedHome.pinnedInMenuBar)
+
+        // LocationSource.statusSubtitle covers every branch
+        XCTAssertEqual(
+            LocationSource.manual.statusSubtitle(cityName: "Cape Town", enabled: true, authState: .authorized),
+            "Cape Town · Pinned manually"
+        )
+        XCTAssertEqual(
+            LocationSource.manual.statusSubtitle(cityName: "Cape Town", enabled: false, authState: .denied),
+            "Off · Hidden from city list"
+        )
+        XCTAssertEqual(
+            LocationSource.coreLocation.statusSubtitle(cityName: "Carlsbad", enabled: false, authState: .authorized),
+            "Off · Hidden from city list"
+        )
+        XCTAssertEqual(
+            LocationSource.timezoneFallback.statusSubtitle(cityName: "Carlsbad", enabled: false, authState: .denied),
+            "Off · Hidden from city list"
+        )
+        XCTAssertEqual(
+            LocationSource.coreLocation.statusSubtitle(cityName: "Carlsbad", enabled: true, authState: .authorized),
+            "Carlsbad · via macOS Location Services"
+        )
+        XCTAssertEqual(
+            LocationSource.timezoneFallback.statusSubtitle(cityName: "Carlsbad", enabled: true, authState: .denied),
+            "Carlsbad · Location access off (using timezone)"
+        )
+        XCTAssertEqual(
+            LocationSource.timezoneFallback.statusSubtitle(cityName: "Carlsbad", enabled: true, authState: .restricted),
+            "Carlsbad · Location access off (using timezone)"
+        )
+        XCTAssertEqual(
+            LocationSource.timezoneFallback.statusSubtitle(cityName: "Carlsbad", enabled: true, authState: .unavailable),
+            "Carlsbad · Timezone fallback"
+        )
+        XCTAssertEqual(
+            LocationSource.timezoneFallback.statusSubtitle(cityName: "Carlsbad", enabled: true, authState: .notDetermined),
+            "Carlsbad · Allow Location Services to auto-detect"
+        )
+        XCTAssertEqual(
+            LocationSource.timezoneFallback.statusSubtitle(cityName: "Carlsbad", enabled: true, authState: .authorized),
+            "Carlsbad · Updating location…"
+        )
+    }
+
+    func testFormatMenuBarClockWithExplicitTimeZone() {
+        // 2026-12-31 20:00 UTC -> LA is Thu Dec 31 12:00 PM / 12:00; Tokyo is Fri Jan 1 5:00 AM / 05:00
+        let nyeUTC = Date(timeIntervalSince1970: 1798747200)
+        let la = TimeZone(identifier: "America/Los_Angeles")!
+        let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+
+        XCTAssertEqual(ClockMath.formatMenuBarClock(at: nyeUTC, timeZone: la, hour24: false), "Thu Dec 31  12:00 PM")
+        XCTAssertEqual(ClockMath.formatMenuBarClock(at: nyeUTC, timeZone: la, hour24: true), "Thu Dec 31  12:00")
+        XCTAssertEqual(ClockMath.formatMenuBarClock(at: nyeUTC, timeZone: tokyo, hour24: false), "Fri Jan 1  5:00 AM")
+        XCTAssertEqual(ClockMath.formatMenuBarClock(at: nyeUTC, timeZone: tokyo, hour24: true), "Fri Jan 1  05:00")
+    }
+
+    func testCityInspectorSummaryCurrentAndHomeRoles() {
+        let dec = Date(timeIntervalSince1970: 1798482000)
+        let capeTown = InspectedCity(name: "Cape Town", zoneID: "Africa/Johannesburg", lat: -33.92, lon: 18.42, country: "South Africa", population: 4_800_000)
+        let carlsbad = InspectedCity(name: "Carlsbad", zoneID: "America/Los_Angeles", lat: 33.16, lon: -117.35, country: "United States", population: 114_746)
+
+        // Current Location while travelling
+        let currentTravelling = CityInspectorSummary.build(
+            for: capeTown,
+            at: dec,
+            referenceCoord: GeoPoint(lat: -33.92, lon: 18.42),
+            isCurrentLocation: true,
+            isHome: false,
+            tzAbbr: "SAST",
+            offsetText: "Here",
+            hour24: false,
+            metric: true
+        )
+        XCTAssertEqual(currentTravelling.distance, InspectorStatTile(value: "Here", detail: "Current location"))
+
+        // At Home (Current Location + Home)
+        let atHome = CityInspectorSummary.build(
+            for: carlsbad,
+            at: dec,
+            referenceCoord: GeoPoint(lat: 33.16, lon: -117.35),
+            isCurrentLocation: true,
+            isHome: true,
+            tzAbbr: "PST",
+            offsetText: "Here",
+            hour24: false,
+            metric: false
+        )
+        XCTAssertEqual(atHome.distance, InspectorStatTile(value: "Here", detail: "My Location · Home"))
+
+        // Home while travelling shows geodesic distance & flight time from Current Location
+        let homeWhileTravelling = CityInspectorSummary.build(
+            for: carlsbad,
+            at: dec,
+            referenceCoord: GeoPoint(lat: -33.92, lon: 18.42),
+            isCurrentLocation: false,
+            isHome: true,
+            tzAbbr: "PST",
+            offsetText: "-10h",
+            hour24: false,
+            metric: true
+        )
+        XCTAssertTrue(homeWhileTravelling.distance.value.hasSuffix("km"))
+        XCTAssertTrue(homeWhileTravelling.distance.detail.contains("flight"))
+
+        // Missing coords fallback preserves "Home" vs "—"
+        let homeNoCoords = CityInspectorSummary.build(
+            for: carlsbad,
+            at: dec,
+            referenceCoord: nil,
+            isCurrentLocation: false,
+            isHome: true,
+            tzAbbr: "PST",
+            offsetText: "-10h",
+            hour24: false,
+            metric: true
+        )
+        XCTAssertEqual(homeNoCoords.distance, InspectorStatTile(value: "Home", detail: "No coords"))
+
+        let otherNoCoords = CityInspectorSummary.build(
+            for: capeTown,
+            at: dec,
+            referenceCoord: nil,
+            isCurrentLocation: false,
+            isHome: false,
+            tzAbbr: "SAST",
+            offsetText: "+10h",
+            hour24: false,
+            metric: true
+        )
+        XCTAssertEqual(otherNoCoords.distance, InspectorStatTile(value: "—", detail: "No coords"))
     }
 }

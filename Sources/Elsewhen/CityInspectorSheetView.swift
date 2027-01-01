@@ -10,6 +10,10 @@ struct CityInspectorSheetView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var date: Date { store.effectiveNow }
+    private var isCurrentLocation: Bool {
+        guard let currentKey = store.currentLocationKey else { return false }
+        return city.id == currentKey
+    }
     private var isHome: Bool { city.id == store.homeKey }
     private var clockText: String {
         ClockMath.formatClockString(at: date, timeZone: city.timeZone, hour24: store.hour24)
@@ -25,17 +29,21 @@ struct CityInspectorSheetView: View {
         return list[store.inspectedFactIndex % list.count]
     }
     private var summary: CityInspectorSummary {
-        let homeCoord: GeoPoint? = {
-            guard let lat = store.homeCity.lat, let lon = store.homeCity.lon else { return nil }
+        let referenceCoord: GeoPoint? = {
+            guard let lat = store.referenceCity.lat, let lon = store.referenceCity.lon else { return nil }
             return GeoPoint(lat: lat, lon: lon)
         }()
         return CityInspectorSummary.build(
             for: city,
             at: date,
-            homeCoord: homeCoord,
+            referenceCoord: referenceCoord,
+            isCurrentLocation: isCurrentLocation,
             isHome: isHome,
             tzAbbr: store.timeZoneAbbreviation(forZoneID: city.zoneID),
-            offsetText: store.offsetLabel(forZoneID: city.zoneID, isHome: isHome),
+            offsetText: store.offsetLabel(
+                forZoneID: city.zoneID,
+                isCurrent: store.isReference(isCurrentLocation: isCurrentLocation, isHome: isHome)
+            ),
             hour24: store.hour24,
             metric: store.tempUnit == .celsius
         )
@@ -83,10 +91,23 @@ struct CityInspectorSheetView: View {
         let gold = DaylightStripView.daylightGold
         return HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(city.name)
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(city.name)
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+
+                    if isCurrentLocation {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    if isHome {
+                        Image(systemName: "house.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor.opacity(isCurrentLocation ? 0.78 : 1.0))
+                    }
+                }
 
                 Text(subtitle)
                     .font(.system(size: 11).monospacedDigit())

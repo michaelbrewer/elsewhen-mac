@@ -9,10 +9,56 @@ enum SnapshotRenderer {
         let dirURL = URL(fileURLWithPath: outputDir, isDirectory: true)
         try? FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
-        // Isolated non-persisting store so snapshots never mutate live UserDefaults or hit the network.
+        // Isolated non-persisting store so snapshots never mutate live UserDefaults, CoreLocation, or hit the network.
         let store = ElsewhenStore(persist: false)
-        // Populate crisp sample weather (current + hourly series) so offline snapshots match live state
-        let sampleNow = Date()
+        let capeTown = TrackedCity(
+            name: "Cape Town",
+            zoneID: "Africa/Johannesburg",
+            lat: -33.92,
+            lon: 18.42,
+            region: "South Africa"
+        )
+        let carlsbad = TrackedCity(
+            name: "Carlsbad",
+            zoneID: "America/Los_Angeles",
+            lat: 33.16,
+            lon: -117.35,
+            region: "United States",
+            pinnedInMenuBar: true
+        )
+        let knysna = TrackedCity(
+            name: "Knysna",
+            zoneID: "Africa/Johannesburg",
+            lat: -34.04,
+            lon: 23.05,
+            region: "South Africa"
+        )
+        let newYork = TrackedCity(
+            name: "New York",
+            zoneID: "America/New_York",
+            lat: 40.71,
+            lon: -74.01,
+            region: "United States"
+        )
+        let london = TrackedCity(
+            name: "London",
+            zoneID: "Europe/London",
+            lat: 51.51,
+            lon: -0.13,
+            region: "United Kingdom"
+        )
+        let tokyo = TrackedCity(
+            name: "Tokyo",
+            zoneID: "Asia/Tokyo",
+            lat: 35.68,
+            lon: 139.69,
+            region: "Japan"
+        )
+
+        // Pin a deterministic late-afternoon Cape Town timestamp (2026-12-30 16:00 UTC) so
+        // snapshots show sunlit coastlines, a dramatic terminator, and repeatable times.
+        let sampleNow = Date(timeIntervalSince1970: 1_798_646_400)
+        store.now = sampleNow
         let baseHourEpoch = Int64(floor(sampleNow.timeIntervalSince1970 / 3600.0)) * 3600
         func sampleHourly(base: Double, code: Int) -> [HourlyWeatherPoint] {
             (-48...72).map { offset in
@@ -25,28 +71,34 @@ enum SnapshotRenderer {
                 )
             }
         }
-        for city in store.cities {
-            if let lat = city.lat, let lon = city.lon, store.weather[city.factsKey] == nil {
-                let sample: (Double, Int) = switch city.zoneID {
-                case "America/Los_Angeles": (19.0, 0)
-                case "America/New_York": (6.0, 2)
-                case "Europe/London": (8.0, 61)
-                case "Asia/Tokyo": (11.0, 1)
-                case "Australia/Sydney": (24.0, 0)
-                default: (15.0, 2)
-                }
-                store.weather[city.factsKey] = WeatherReading(
-                    celsius: sample.0,
-                    weatherCode: sample.1,
-                    fetchedAt: sampleNow,
-                    lat: lat,
-                    lon: lon,
-                    hourly: sampleHourly(base: sample.0, code: sample.1)
-                )
-            }
+        let sampleWeatherSpecs: [(TrackedCity, Double, Int)] = [
+            (capeTown, 21.0, 1),
+            (carlsbad, 19.0, 0),
+            (knysna, 22.0, 0),
+            (newYork, 6.0, 2),
+            (london, 8.0, 61),
+            (tokyo, 11.0, 1)
+        ]
+        for (city, celsius, code) in sampleWeatherSpecs {
+            guard let lat = city.lat, let lon = city.lon else { continue }
+            store.weather[city.factsKey] = WeatherReading(
+                celsius: celsius,
+                weatherCode: code,
+                fetchedAt: sampleNow,
+                lat: lat,
+                lon: lon,
+                hourly: sampleHourly(base: celsius, code: code)
+            )
         }
 
-        // 1. Dark List View
+        // Configure Travelling state: Cape Town (Current Location) + Carlsbad (Home) + Knysna, London, Tokyo
+        store.currentLocation = capeTown
+        store.currentLocationSource = .coreLocation
+        store.locationAuthState = .authorized
+        store.homeCity = carlsbad
+        store.cities = [knysna, london, tokyo]
+
+        // 1. Dark List View (Travelling: Current Location -> Home -> Saved Cities)
         store.globeMode = false
         store.scrubMinutes = 0
         render(
@@ -55,32 +107,33 @@ enum SnapshotRenderer {
             to: dirURL.appendingPathComponent("app_list_dark.png")
         )
 
-        // Ensure Knysna is visible in the scrubbed greeting snapshot too if user hasn't added it yet
-        let hasSA = store.cities.contains { $0.zoneID == "Africa/Johannesburg" }
-        let originalCities = store.cities
-        if !hasSA {
-            var preview = store.cities
-            if preview.count >= 5 { preview.removeLast() }
-            preview.insert(TrackedCity(name: "Knysna", zoneID: "Africa/Johannesburg", lat: -34.04, lon: 23.05), at: 2)
-            store.cities = preview
-            store.weather[TrackedCity.canonicalKey(name: "Knysna", zoneID: "Africa/Johannesburg")] = WeatherReading(
-                celsius: 22.0,
-                weatherCode: 0,
-                fetchedAt: sampleNow,
-                lat: -34.04,
-                lon: 23.05,
-                hourly: sampleHourly(base: 22.0, code: 0)
-            )
-        }
+        // 1b. Light List View (Travelling: Current Location -> Home -> Saved Cities)
+        render(
+            view: ElsewhenPopoverView(store: store),
+            appearance: .aqua,
+            to: dirURL.appendingPathComponent("app_list_light.png")
+        )
 
-        // 2. Dark List View (Scrubbed +4h 30m — shows live time-aware local greetings!)
+        // 1c. Dark List View (At-Home merged state: single "My Location · Home" top card + saved cities)
+        store.currentLocation = carlsbad
+        store.cities = [knysna, newYork, london, tokyo]
+        render(
+            view: ElsewhenPopoverView(store: store),
+            appearance: .darkAqua,
+            to: dirURL.appendingPathComponent("app_list_at_home_dark.png")
+        )
+
+        // Restore Travelling state for scrubbed, globe, inspector, and settings snapshots
+        store.currentLocation = capeTown
+        store.cities = [knysna, london, tokyo]
+
+        // 2. Dark List View (Scrubbed +4h 30m — shows live time-aware local greetings & hourly forecast!)
         store.scrubMinutes = 270
         render(
             view: ElsewhenPopoverView(store: store),
             appearance: .darkAqua,
             to: dirURL.appendingPathComponent("app_list_scrubbed_dark.png")
         )
-        store.cities = originalCities
 
         // 3. 1.0x Global Overview (calm, Tier-1 only, faint borders, zero mystery dots)
         store.scrubMinutes = 0
@@ -126,13 +179,13 @@ enum SnapshotRenderer {
         )
 
         // 8. Jump-to-City active dropdown overlay verification
-        store.jumpSearchActive = true
+        store.activeSearch = .jumpOnGlobe
         render(
             view: ElsewhenPopoverView(store: store, globeSpinOverride: -118.24, globeLatOverride: 34.05, globeZoomOverride: 1.0),
             appearance: .darkAqua,
             to: dirURL.appendingPathComponent("app_globe_jump_dark.png")
         )
-        store.jumpSearchActive = false
+        store.activeSearch = nil
 
         // 9. Slide-Up City Inspector Sheet (Cape Town curated fact + stat tiles)
         if let capeTown = store.dataset.city(named: "Cape Town", zoneID: "Africa/Johannesburg") {
@@ -152,12 +205,9 @@ enum SnapshotRenderer {
             to: dirURL.appendingPathComponent("app_globe_ultra_zoom_dark.png")
         )
 
-        // 11. In-Popover Settings View (Feature Toggles, Menu Bar Display, Clock & Units)
+        // 11. In-Popover Settings View (Location, Feature Toggles, Menu Bar Display, Clock & Units)
         store.globeMode = false
         store.scrubMinutes = 0
-        if store.cities.count > 1 {
-            store.cities[1].pinnedInMenuBar = true
-        }
         store.showingSettings = true
         render(
             view: ElsewhenPopoverView(store: store),

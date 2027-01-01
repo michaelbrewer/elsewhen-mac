@@ -57,6 +57,7 @@ struct GlobeView: View {
 
     var body: some View {
         let priority = store.priorityGlobeCities
+        let currentKey = store.currentLocationKey
         let homeKey = store.homeKey
         let tracked = store.trackedKeySet
 
@@ -69,6 +70,7 @@ struct GlobeView: View {
                 let sub = SolarMath.subsolarPoint(at: store.effectiveNow)
                 let plotted = computePlotted(
                     priority: priority,
+                    currentKey: currentKey,
                     homeKey: homeKey,
                     tracked: tracked,
                     lod: lod,
@@ -86,7 +88,7 @@ struct GlobeView: View {
                     let labeledIndices = Set(labels.map(\.index))
                     return plotted.filter { p in
                         let c = cityAt(p.index, priority: priority)
-                        return c.id == homeKey || tracked.contains(c.id) || c.id == selectedID || labeledIndices.contains(p.index)
+                        return c.id == currentKey || c.id == homeKey || tracked.contains(c.id) || c.id == selectedID || labeledIndices.contains(p.index)
                     }
                 }()
 
@@ -100,6 +102,7 @@ struct GlobeView: View {
                             ctx: &ctx,
                             size: canvasSize,
                             priority: priority,
+                            currentKey: currentKey,
                             homeKey: homeKey,
                             tracked: tracked,
                             lod: lod,
@@ -115,7 +118,7 @@ struct GlobeView: View {
                     .offset(y: discDropY)
                     .contentShape(Rectangle())
                     .overlay(
-                        ScrollWheelZoomOverlay(isEnabled: !store.jumpSearchActive && store.inspectedCity == nil) { deltaY in
+                        ScrollWheelZoomOverlay(isEnabled: store.activeSearch != .jumpOnGlobe && store.inspectedCity == nil) { deltaY in
                             let factor = exp(deltaY * 0.012)
                             zoomScale = max(minZoom, min(maxZoom, zoomScale * factor))
                             pinchBaseZoom = zoomScale
@@ -239,7 +242,7 @@ struct GlobeView: View {
             globeTimeScrubber
                 .opacity(chromeOpacity)
 
-            globeFooter(city: selectedCity, homeKey: homeKey, tracked: tracked)
+            globeFooter(city: selectedCity, currentKey: currentKey, homeKey: homeKey, tracked: tracked)
                 .frame(height: 54)
                 .opacity(chromeOpacity)
 
@@ -250,7 +253,7 @@ struct GlobeView: View {
                 excludeKeys: [],
                 resultsAbove: true,
                 shortcutHint: "J",
-                isActive: $store.jumpSearchActive
+                isActive: store.searchBinding(for: .jumpOnGlobe)
             ) { pick in
                 jumpTo(pick, priority: priority)
             }
@@ -289,6 +292,7 @@ struct GlobeView: View {
         ctx: inout GraphicsContext,
         size: CGSize,
         priority: [WorldCity],
+        currentKey: String?,
         homeKey: String,
         tracked: Set<String>,
         lod: GlobeLOD,
@@ -454,13 +458,14 @@ struct GlobeView: View {
             layer.stroke(termPath, with: .color(gold.opacity(0.28)), lineWidth: 3.5)
             layer.stroke(termPath, with: .color(gold.opacity(0.88)), lineWidth: 1.25)
 
-            // Great-circle arcs connecting Home -> Tracked cities
-            if let hLat = store.homeCity.lat, let hLon = store.homeCity.lon {
-                let homePt = GeoPoint(lat: hLat, lon: hLon)
+            // Great-circle arcs connecting Active Reference (Current Location, or Home when hidden) -> other cities
+            let originKey = currentKey ?? homeKey
+            if let cLat = store.referenceCity.lat, let cLon = store.referenceCity.lon {
+                let originPt = GeoPoint(lat: cLat, lon: cLon)
                 var arcPath = Path()
-                for city in store.cities where city.factsKey != homeKey {
-                    guard let lat = city.lat, let lon = city.lon else { continue }
-                    let arc = SolarMath.greatCircle(from: homePt, to: GeoPoint(lat: lat, lon: lon), steps: 40)
+                for item in store.displayItems where item.city.factsKey != originKey {
+                    guard let lat = item.city.lat, let lon = item.city.lon else { continue }
+                    let arc = SolarMath.greatCircle(from: originPt, to: GeoPoint(lat: lat, lon: lon), steps: 40)
                     appendVisible(pts: arc, to: &arcPath, radius: sphereRadius)
                 }
                 layer.stroke(
@@ -470,14 +475,16 @@ struct GlobeView: View {
                 )
             }
 
-            // City pins: full brightness for labeled/tracked/home/selected; whisper-subtle dots for unlabeled secondary towns.
+            // City pins: full brightness for labeled/current/home/tracked/selected; whisper-subtle dots for unlabeled secondary towns.
             let labeledIndices = Set(labels.map(\.index))
             for p in plotted {
                 let city = cityAt(p.index, priority: priority)
+                let isCurrent = currentKey != nil && city.id == currentKey
                 let isHome = city.id == homeKey
+                let isPrimaryAnchor = store.isReference(isCurrentLocation: isCurrent, isHome: isHome)
                 let isTracked = tracked.contains(city.id)
                 let isSel = city.id == selectedID
-                let isProminent = isHome || isTracked || isSel || labeledIndices.contains(p.index)
+                let isProminent = isCurrent || isHome || isTracked || isSel || labeledIndices.contains(p.index)
                 let day = SolarMath.isDaylight(lat: city.lat, lon: city.lon, subsolar: subsolar)
 
                 if !isProminent {
@@ -509,13 +516,20 @@ struct GlobeView: View {
                     lineWidth: 1.1
                 )
 
-                if isHome {
-                    let hr: CGFloat = 3.5
-                    let hp = Path(ellipseIn: CGRect(x: p.x - hr, y: p.y - hr, width: hr * 2, height: hr * 2))
-                    layer.fill(hp, with: .color(.accentColor))
+                if isPrimaryAnchor {
+                    let cr: CGFloat = 3.5
+                    let cp = Path(ellipseIn: CGRect(x: p.x - cr, y: p.y - cr, width: cr * 2, height: cr * 2))
+                    layer.fill(cp, with: .color(.accentColor))
                     let haloR: CGFloat = 6.5
                     let halo = Path(ellipseIn: CGRect(x: p.x - haloR, y: p.y - haloR, width: haloR * 2, height: haloR * 2))
                     layer.stroke(halo, with: .color(Color.accentColor.opacity(0.75)), lineWidth: 1.35)
+                } else if isHome {
+                    let hr: CGFloat = 3.1
+                    let hp = Path(ellipseIn: CGRect(x: p.x - hr, y: p.y - hr, width: hr * 2, height: hr * 2))
+                    layer.fill(hp, with: .color(.orange))
+                    let ringR: CGFloat = 5.6
+                    let ring = Path(ellipseIn: CGRect(x: p.x - ringR, y: p.y - ringR, width: ringR * 2, height: ringR * 2))
+                    layer.stroke(ring, with: .color(Color.accentColor.opacity(0.9)), lineWidth: 1.35)
                 } else if isTracked {
                     let tr: CGFloat = 4.8
                     let tp = Path(ellipseIn: CGRect(x: p.x - tr, y: p.y - tr, width: tr * 2, height: tr * 2))
@@ -534,6 +548,7 @@ struct GlobeView: View {
                 drawLabels(
                     layer: &layer,
                     priority: priority,
+                    currentKey: currentKey,
                     homeKey: homeKey,
                     tracked: tracked,
                     labels: labels,
@@ -545,6 +560,7 @@ struct GlobeView: View {
                     drawLabels(
                         layer: &landTextLayer,
                         priority: priority,
+                        currentKey: currentKey,
                         homeKey: homeKey,
                         tracked: tracked,
                         labels: labels,
@@ -563,6 +579,7 @@ struct GlobeView: View {
     private func drawLabels(
         layer: inout GraphicsContext,
         priority: [WorldCity],
+        currentKey: String?,
         homeKey: String,
         tracked: Set<String>,
         labels: [PlacedLabel],
@@ -575,7 +592,7 @@ struct GlobeView: View {
             if onlyDaylight && !SolarMath.isDaylight(lat: city.lat, lon: city.lon, subsolar: subsolar) {
                 continue
             }
-            let strong = city.id == homeKey || tracked.contains(city.id) || city.id == selectedID
+            let strong = city.id == currentKey || city.id == homeKey || tracked.contains(city.id) || city.id == selectedID
             let text = Text(city.name)
                 .font(.system(size: zoomScale >= 2.2 ? 11 : 10.5, weight: strong ? .semibold : .medium))
                 .foregroundColor(ink)
@@ -614,6 +631,7 @@ struct GlobeView: View {
 
     private func computePlotted(
         priority: [WorldCity],
+        currentKey: String?,
         homeKey: String,
         tracked: Set<String>,
         lod: GlobeLOD,
@@ -626,11 +644,11 @@ struct GlobeView: View {
         let priorityKeys = store.priorityCityKeySet
         let selKey = selectedID
 
-        // 1. Always evaluate priority cities (home + tracked + session jumps, typically 5-10 items).
+        // 1. Always evaluate priority cities (current + home + tracked + session jumps, typically 5-10 items).
         for (i, city) in priority.enumerated() {
             let p = SolarMath.project(lat: city.lat, lon: city.lon, spin: spin, viewLat: viewLat, radius: sphereRadius)
             guard p.visible, hypot(p.x, p.y) <= maxR else { continue }
-            let must = city.id == homeKey || tracked.contains(city.id) || city.id == selKey
+            let must = city.id == currentKey || city.id == homeKey || tracked.contains(city.id) || city.id == selKey
             candidates.append(DeclutterCandidate(index: i, x: p.x, y: p.y, cosc: p.cosc, rank: city.rank, keep: must))
         }
 
@@ -654,7 +672,8 @@ struct GlobeView: View {
             if isSel { sawSelected = true }
             let p = SolarMath.project(lat: city.lat, lon: city.lon, spin: spin, viewLat: viewLat, radius: sphereRadius)
             guard p.visible, hypot(p.x, p.y) <= maxR else { continue }
-            candidates.append(DeclutterCandidate(index: offset + dsIdx, x: p.x, y: p.y, cosc: p.cosc, rank: city.rank, keep: isSel))
+            let keep = isSel || city.id == currentKey || city.id == homeKey
+            candidates.append(DeclutterCandidate(index: offset + dsIdx, x: p.x, y: p.y, cosc: p.cosc, rank: city.rank, keep: keep))
         }
 
         // 3. O(1) retention of a lower-rank selected city if user zoomed back out or is actively dragging.
@@ -932,21 +951,24 @@ struct GlobeView: View {
     // MARK: - Globe Footer
 
     @ViewBuilder
-    private func globeFooter(city: WorldCity?, homeKey: String, tracked: Set<String>) -> some View {
+    private func globeFooter(city: WorldCity?, currentKey: String?, homeKey: String, tracked: Set<String>) -> some View {
         if let city {
             let tz = TimeZone(identifier: city.zoneID) ?? .autoupdatingCurrent
             let sub = SolarMath.subsolarPoint(at: store.effectiveNow)
             let isDay = SolarMath.isDaylight(lat: city.lat, lon: city.lon, subsolar: sub)
             let clockText = ClockMath.formatClockString(at: store.effectiveNow, timeZone: tz, hour24: store.hour24)
+            let isCurrent = currentKey != nil && city.id == currentKey
             let isHome = city.id == homeKey
+            let isReference = store.isReference(isCurrentLocation: isCurrent, isHome: isHome)
             let isTracked = tracked.contains(city.id)
-            let offsetText = store.offsetLabel(forZoneID: city.zoneID, isHome: isHome)
+            let roleLabel = DisplayCityItem.roleLabel(isCurrentLocation: isCurrent, isHome: isHome)
+            let offsetText = store.offsetLabel(forZoneID: city.zoneID, isCurrent: isReference)
             let tzAbbr = store.timeZoneAbbreviation(forZoneID: city.zoneID)
             let greeting = LocalGreetings.shared.greeting(forZoneID: city.zoneID, at: store.effectiveNow)
             let moonInfo = store.moonPhaseInfo
             let distanceLabel: String? = {
-                guard !isHome, let hLat = store.homeCity.lat, let hLon = store.homeCity.lon else { return nil }
-                let km = SolarMath.distanceKm(from: GeoPoint(lat: hLat, lon: hLon), to: GeoPoint(lat: city.lat, lon: city.lon))
+                guard !isReference, let cLat = store.referenceCity.lat, let cLon = store.referenceCity.lon else { return nil }
+                let km = SolarMath.distanceKm(from: GeoPoint(lat: cLat, lon: cLon), to: GeoPoint(lat: city.lat, lon: city.lon))
                 guard km >= 5.0 else { return nil }
                 return SolarMath.formatDistanceAndFlight(km: km, metric: store.tempUnit == .celsius)
             }()
@@ -985,15 +1007,22 @@ struct GlobeView: View {
                     Text(city.name)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
 
                     Text(clockText)
                         .font(.system(size: 13, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    if isHome {
-                        Text("Home")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
+                    if let roleLabel {
+                        HStack(spacing: 3) {
+                            Image(systemName: isCurrent ? "location.fill" : "house.fill")
+                                .font(.system(size: 8.5, weight: .semibold))
+                            Text(roleLabel)
+                        }
+                        .font(.system(size: (isCurrent && isHome) ? 10 : 10.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .fixedSize(horizontal: true, vertical: false)
                     } else if isTracked {
                         Text("Tracked")
                             .font(.system(size: 10.5, weight: .semibold))

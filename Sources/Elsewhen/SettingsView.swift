@@ -33,7 +33,85 @@ struct SettingsView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 12) {
-                    // 1. Feature Toggles
+                    // 1. Location
+                    settingsCard(title: "LOCATION") {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(alignment: .center, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "location.fill")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Color.accentColor)
+                                        Text("Current Location")
+                                            .font(.system(size: 12.5, weight: .medium))
+                                            .foregroundStyle(.primary)
+                                    }
+                                    Text(store.locationStatusSubtitle)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                Spacer(minLength: 6)
+                                Toggle("", isOn: $store.currentLocationEnabled)
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+                                    .labelsHidden()
+                            }
+
+                            if store.currentLocationEnabled {
+                                locationSubActions
+
+                                if store.currentLocationSource != .manual {
+                                    HStack {
+                                        Text("Place Name")
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(.secondary)
+                                        Spacer()
+                                        Picker("", selection: $store.locationPrecision) {
+                                            Text("Exact").tag(LocationPrecision.neighborhood)
+                                            Text("Metro").tag(LocationPrecision.metro)
+                                        }
+                                        .pickerStyle(.segmented)
+                                        .controlSize(.small)
+                                        .labelsHidden()
+                                        .frame(width: 132)
+                                    }
+                                    .padding(.top, 2)
+                                }
+                            }
+                        }
+
+                        Divider().opacity(0.45)
+
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "house.fill")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(.secondary)
+                                    Text("Home Location")
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                }
+                                Text("\(store.homeCity.name) · \(store.homeCity.zoneID)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 6)
+                            Button("Change…") {
+                                store.openHomePicker()
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3.5)
+                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // 2. Feature Toggles
                     settingsCard(title: "FEATURES") {
                         toggleRow(
                             title: "Live & Scrubbed Weather",
@@ -50,7 +128,7 @@ struct SettingsView: View {
                         )
                     }
 
-                    // 2. Menu Bar Display
+                    // 3. Menu Bar Display
                     settingsCard(title: "MENU BAR") {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -106,7 +184,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    // 3. Clock & Units
+                    // 4. Clock & Units
                     settingsCard(title: "CLOCK & UNITS") {
                         toggleRow(
                             title: "24-Hour Clock",
@@ -145,7 +223,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    // 4. Collapsible Keyboard Shortcuts Reference
+                    // 5. Collapsible Keyboard Shortcuts Reference
                     VStack(alignment: .leading, spacing: 6) {
                         Button {
                             withAnimation(.easeOut(duration: 0.16)) {
@@ -230,6 +308,69 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
             }
             .padding(.top, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var locationSubActions: some View {
+        HStack(spacing: 6) {
+            if store.currentLocationSource == .manual {
+                Button("Use Automatic") {
+                    store.resetCurrentLocationToAutomatic()
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .buttonStyle(.plain)
+
+                Text("·")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+
+                Button("Change…") {
+                    store.openManualLocationPicker()
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+            } else {
+                let showSettings = store.locationAuthState == .denied || store.locationAuthState == .restricted
+                let showRefresh = !showSettings && store.currentLocationEnabled && store.locationAuthState != .unavailable
+
+                if showSettings {
+                    Button("Open Location Settings…") {
+                        store.openSystemLocationSettings()
+                    }
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(.plain)
+                } else if showRefresh {
+                    Button {
+                        store.refreshCurrentLocation(force: true, promptIfNeeded: true)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 9.5, weight: .medium))
+                            Text("Refresh")
+                                .font(.system(size: 10.5, weight: .medium))
+                        }
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if showSettings || showRefresh {
+                    Text("·")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                }
+
+                Button("Override Manually…") {
+                    store.openManualLocationPicker()
+                }
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+            }
         }
     }
 
